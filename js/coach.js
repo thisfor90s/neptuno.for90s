@@ -1,0 +1,1752 @@
+/* =====================================================
+ * NEPTUNO FZ
+ * COACH V1.0 - PERSONAL WRITING SPACE
+ * ===================================================== */
+
+// =====================================================
+// 01. CONFIGURATION
+// =====================================================
+
+const COACH_FRONTEND_DEBUG = true;
+
+const COACH_HTML_LIMIT = 40000;
+const COACH_TITLE_LIMIT = 250;
+const COACH_WORDS_PER_MINUTE = 200;
+
+const COACH_TOPICS = [
+    { id: 'self_improvement', label: 'Superación' },
+    { id: 'education', label: 'Educación' },
+    { id: 'ethics', label: 'Ética' },
+    { id: 'work', label: 'Trabajo' },
+    { id: 'development', label: 'Desarrollo' },
+    { id: 'notes', label: 'Notas' },
+    { id: 'reminders', label: 'Recordatorios' },
+    { id: 'reflections', label: 'Reflexiones' },
+    { id: 'stories', label: 'Historias' },
+    { id: 'ideas', label: 'Ideas' },
+    { id: 'other', label: 'Otros' }
+];
+
+const COACH_FONT_SIZES = [
+    '10px', '12px', '14px', '16px',
+    '18px', '20px', '22px', '24px',
+    '28px', '32px', '36px', '40px', '48px'
+];
+
+const COACH_TOOLBAR = [
+    [{ header: [1, 2, 3, false] }],
+    [{ size: [false, ...COACH_FONT_SIZES] }],
+    ['bold', 'italic', 'underline', 'strike'],
+    [{ color: [] }, { background: [] }],
+    [{ list: 'ordered' }, { list: 'bullet' }],
+    [{ indent: '-1' }, { indent: '+1' }],
+    [{ align: [] }],
+    ['blockquote', 'link'],
+    ['clean']
+];
+
+const COACH_FORMATS = [
+    'header',
+    'size',
+    'bold',
+    'italic',
+    'underline',
+    'strike',
+    'color',
+    'background',
+    'list',
+    'indent',
+    'align',
+    'blockquote',
+    'link'
+];
+
+// =====================================================
+// 02. DEBUG
+// =====================================================
+
+function coachDebug(message) {
+
+    if (COACH_FRONTEND_DEBUG) {
+        console.log('[COACH] ' + message);
+    }
+
+}
+
+// =====================================================
+// 03. GENERAL HELPERS
+// =====================================================
+
+function coachNormalize(value) {
+
+    return String(value || '')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .trim();
+
+}
+
+
+function coachEmptyArticle() {
+
+    return {
+        title: '',
+        topic: '',
+        content_html: ''
+    };
+
+}
+
+
+// =====================================================
+// 04. HTML SANITIZATION
+// =====================================================
+
+function coachSanitizeHtml(html) {
+
+    if (!window.DOMPurify) {
+        throw Error('HTML sanitizer unavailable');
+    }
+
+    const fragment = DOMPurify.sanitize(
+        String(html || ''),
+        {
+            ALLOWED_TAGS: [
+                'p', 'div', 'span', 'br', 'hr',
+                'strong', 'b', 'em', 'i',
+                'u', 's', 'strike',
+                'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
+                'ul', 'ol', 'li',
+                'blockquote', 'pre', 'code', 'a'
+            ],
+
+            ALLOWED_ATTR: [
+                'class',
+                'style',
+                'href',
+                'target',
+                'rel',
+                'data-list'
+            ],
+
+            ALLOW_DATA_ATTR: false,
+            ALLOW_ARIA_ATTR: false,
+            RETURN_DOM_FRAGMENT: true
+        }
+    );
+
+    const allowedClass =
+        /^ql-(align-(center|right|justify)|indent-[1-8]|size-(small|large|huge)|font-(serif|monospace)|direction-rtl)$/;
+
+    const allowedStyles = [
+        'color',
+        'background-color',
+        'font-size',
+        'text-align',
+        'font-weight',
+        'font-style',
+        'text-decoration',
+        'direction'
+    ];
+
+    fragment.querySelectorAll('*').forEach(el => {
+
+        // Remove Quill internal UI elements.
+
+        if (el.classList.contains('ql-ui')) {
+            el.remove();
+            return;
+        }
+
+        // Restrict CSS classes.
+
+        if (el.hasAttribute('class')) {
+
+            const classes = Array.from(el.classList)
+                .filter(name => allowedClass.test(name));
+
+            if (classes.length) {
+                el.className = classes.join(' ');
+            } else {
+                el.removeAttribute('class');
+            }
+
+        }
+
+        // Restrict inline styles.
+
+        if (el.hasAttribute('style')) {
+
+            const safeStyles = [];
+
+            allowedStyles.forEach(property => {
+
+                const value = el.style
+                    .getPropertyValue(property)
+                    .trim()
+                    .toLowerCase();
+
+                if (!value) return;
+
+                let valid = false;
+
+                switch (property) {
+
+                    case 'color':
+                    case 'background-color':
+
+                        valid =
+                            /^#[a-f0-9]{3}([a-f0-9]{3})?$/.test(value) ||
+                            /^rgb\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}\s*\)$/.test(value) ||
+                            /^(black|white|red|blue|green|yellow|gray|grey|purple|orange|transparent)$/.test(value);
+
+                        break;
+
+                    case 'font-size':
+
+                        valid = COACH_FONT_SIZES.includes(value);
+                        break;
+
+                    case 'text-align':
+
+                        valid =
+                            /^(left|center|right|justify)$/.test(value);
+
+                        break;
+
+                    case 'font-weight':
+
+                        valid =
+                            /^(normal|bold|[1-9]00)$/.test(value);
+
+                        break;
+
+                    case 'font-style':
+
+                        valid =
+                            /^(normal|italic)$/.test(value);
+
+                        break;
+
+                    case 'text-decoration':
+
+                        valid =
+                            /^(none|underline|line-through)$/.test(value);
+
+                        break;
+
+                    case 'direction':
+
+                        valid = /^(ltr|rtl)$/.test(value);
+                        break;
+
+                }
+
+                if (valid) {
+                    safeStyles.push(property + ': ' + value);
+                }
+
+            });
+
+            if (safeStyles.length) {
+
+                el.setAttribute(
+                    'style',
+                    safeStyles.join('; ')
+                );
+
+            } else {
+
+                el.removeAttribute('style');
+
+            }
+
+        }
+
+        // Validate hyperlinks.
+
+        if (el.tagName === 'A') {
+
+            const href = el.getAttribute('href') || '';
+
+            if (
+                /^(https?:\/\/|mailto:)[^\s\\<>"']+$/i.test(href)
+            ) {
+
+                el.setAttribute('target', '_blank');
+
+                el.setAttribute(
+                    'rel',
+                    'noopener noreferrer'
+                );
+
+            } else {
+
+                el.removeAttribute('href');
+                el.removeAttribute('target');
+                el.removeAttribute('rel');
+
+            }
+
+        } else {
+
+            el.removeAttribute('href');
+            el.removeAttribute('target');
+            el.removeAttribute('rel');
+
+        }
+
+        if (
+            el.tagName !== 'LI' ||
+            !['ordered', 'bullet'].includes(
+                el.getAttribute('data-list')
+            )
+        ) {
+            el.removeAttribute('data-list');
+        }
+
+    });
+
+    const container = document.createElement('div');
+
+    container.appendChild(fragment);
+
+    return container.innerHTML
+        .replace(/<br\s*\/?>/gi, '<br/>')
+        .replace(/<hr\s*\/?>/gi, '<hr/>')
+        .replace(/&nbsp;/g, '&#160;');
+
+}
+
+
+// =====================================================
+// 05. VUE MIXIN
+// =====================================================
+
+const CoachMixin = {
+
+    data() {
+
+        return {
+
+            coachTopics: COACH_TOPICS,
+
+            coachToken: '',
+            coachSessionDeadline: 0,
+
+            coachRows: [],
+
+            coachBusy: false,
+            coachLoading: false,
+
+            coachError: '',
+            coachNotice: '',
+
+            coachView: 'active',
+            coachTopicFilter: '',
+            coachSearch: '',
+            coachSort: 'updated',
+
+            coachExpandedId: null,
+
+            coachForm: null,
+            coachFormId: '',
+            coachExpected: '',
+
+            coachDirty: false,
+            coachWords: 0,
+            coachFocusMode: false,
+            coachReadingId: null,
+            coachSpellLanguage: 'en-US',
+
+            coachEpoch: 0,
+            coachPending: null
+
+        };
+
+    },
+
+    // ===================================================
+    // 06. LIFECYCLE
+    // ===================================================
+
+    mounted() {
+
+        window.addEventListener(
+            'beforeunload',
+            this.coachBeforeUnload
+        );
+
+    },
+
+    beforeDestroy() {
+
+        window.removeEventListener(
+            'beforeunload',
+            this.coachBeforeUnload
+        );
+
+        this.coachDestroyEditor();
+        this.coachResetSession();
+
+    },
+
+    // ===================================================
+    // 07. WATCHERS
+    // ===================================================
+
+    watch: {
+
+        activeView(next, previous) {
+
+            if (
+                previous === 'coach' &&
+                next !== 'coach'
+            ) {
+
+                this.coachReadingId = null;
+
+                if (
+                this.coachForm &&
+                (this.coachDirty || this.coachBusy)
+                ) {
+
+                // Preserve the draft when changing modules.
+
+                this.coachFocusMode = false;
+
+                coachDebug('Draft preserved');
+
+                } else {
+
+                this.coachCloseForm();
+
+                }
+
+                this.coachExpandedId = null;
+
+            }
+
+            if (
+                next === 'coach' &&
+                this.isAuthenticated
+            ) {
+
+                this.$nextTick(() => {
+
+                if (this.coachForm) {
+
+                    this.coachMountEditor();
+
+                }
+
+                this.coachLoad();
+
+                });
+
+            }
+
+            },
+
+        isAuthenticated(value) {
+
+            if (
+                value &&
+                this.activeView === 'coach'
+            ) {
+
+                this.$nextTick(() => this.coachLoad());
+
+            }
+
+        },
+
+        coachSpellLanguage() {
+
+            this.coachApplySpellcheck();
+
+        },
+
+        coachView() {
+
+            this.coachExpandedId = null;
+
+        },
+
+        coachTopicFilter() {
+
+            this.coachExpandedId = null;
+
+        },
+
+        coachSearch() {
+            this.coachExpandedId = null;
+        }
+
+    },
+
+    // ===================================================
+    // 08. COMPUTED
+    // ===================================================
+
+    computed: {
+
+        coachReadingArticle() {
+
+            return this.coachRows.find(
+                row => row.idx === this.coachReadingId
+                    && row.status === 'h'
+            ) || null;
+
+        },
+
+        coachImmersiveMode() {
+
+            return this.activeView === 'coach' &&
+                (
+                    this.coachFocusMode ||
+                    !!this.coachReadingArticle
+                );
+
+        },
+
+        coachActiveCount() {
+
+            return this.coachRows.filter(
+                row => !row.archived
+            ).length;
+
+        },
+
+        coachStarredCount() {
+
+            return this.coachRows.filter(
+                row => row.starred && !row.archived
+            ).length;
+
+        },
+
+        coachArchivedCount() {
+
+            return this.coachRows.filter(
+                row => row.archived
+            ).length;
+
+        },
+
+        coachFiltered() {
+
+            const search = coachNormalize(
+                this.coachSearch
+            );
+
+            let rows = this.coachRows.filter(row => {
+
+                if (row.status !== 'h') return false;
+
+                if (this.coachView === 'archived') {
+
+                    if (!row.archived) return false;
+
+                } else {
+
+                    if (row.archived) return false;
+
+                    if (
+                        this.coachView === 'starred' &&
+                        !row.starred
+                    ) return false;
+
+                }
+
+                if (
+                    this.coachTopicFilter &&
+                    row.topic !== this.coachTopicFilter
+                ) return false;
+
+                if (!search) return true;
+
+                return [
+                    row.title,
+                    row.content_text,
+                    this.coachTopicLabel(row.topic)
+                ].some(value =>
+                    coachNormalize(value).includes(search)
+                );
+
+            });
+
+            return rows.sort((a, b) => {
+
+                switch (this.coachSort) {
+
+                    case 'newest':
+
+                        return b.created_at.localeCompare(
+                            a.created_at
+                        );
+
+                    case 'oldest':
+
+                        return a.created_at.localeCompare(
+                            b.created_at
+                        );
+
+                    case 'alphabetical':
+
+                        return a.title.localeCompare(
+                            b.title,
+                            'es'
+                        );
+
+                    default:
+
+                        return b.updated_at.localeCompare(
+                            a.updated_at
+                        );
+
+                }
+
+            });
+
+        },
+
+        coachCanSave() {
+
+            return (
+                !!this.coachForm &&
+                !!this.coachForm.title.trim() &&
+                !!this.coachForm.topic &&
+                this.coachWords > 0 &&
+                !this.coachBusy &&
+                !this.coachLoading
+            );
+
+        }
+
+    },
+
+    // ===================================================
+    // 09. METHODS
+    // ===================================================
+
+    methods: {
+
+        // SESSION MANAGEMENT
+
+        coachSetSession(session) {
+
+            this.coachResetSession();
+
+            if (
+                !session ||
+                !/^[a-f0-9]{64}$/.test(session.token || '') ||
+                !Number.isFinite(session.expires_in) ||
+                session.expires_in <= 0
+            ) {
+
+                coachDebug('Coach session unavailable');
+
+                return;
+
+            }
+
+            this.coachToken = session.token;
+
+            this.coachSessionDeadline =
+                Date.now() + session.expires_in * 1000;
+
+            coachDebug('Session initialized');
+
+        },
+
+        coachResetSession() {
+
+            const token = this.coachToken;
+
+            this.coachEpoch++;
+
+            this.coachToken = '';
+            this.coachSessionDeadline = 0;
+
+            this.coachRows = [];
+
+            this.coachBusy = false;
+            this.coachLoading = false;
+
+            this.coachExpandedId = null;
+            this.coachReadingId = null;
+            this.coachPending = null;
+
+            this.coachError = '';
+            this.coachNotice = '';
+
+            this.coachView = 'active';
+            this.coachTopicFilter = '';
+            this.coachSearch = '';
+            this.coachSort = 'updated';
+
+            this.coachCloseForm();
+
+            if (token) {
+
+                apiPost(
+                    'coachLogout',
+                    { token }
+                ).catch(() => {
+
+                    coachDebug('Session revocation unconfirmed');
+
+                });
+
+            }
+
+            coachDebug('Session cleared');
+
+        },
+
+        coachSessionAlive() {
+
+            return (
+                this.isAuthenticated &&
+                !!this.coachToken &&
+                Date.now() < this.coachSessionDeadline
+            );
+
+        },
+
+        // API CONNECTION
+
+        async coachCall(action, payload = {}) {
+
+            if (!this.coachSessionAlive()) {
+
+                throw Error(
+                    'Coach session unavailable. Sign in again.'
+                );
+
+            }
+
+            const start = performance.now();
+
+            coachDebug('START ' + action);
+
+            try {
+
+                const response = await apiPost(
+                    action,
+                    {
+                        ...payload,
+                        token: this.coachToken
+                    }
+                );
+
+                if (
+                    !response ||
+                    response.success !== true
+                ) {
+
+                    throw Error(
+                        response?.message ||
+                        'Coach request rejected'
+                    );
+
+                }
+
+                coachDebug('SUCCESS ' + action);
+
+                return response.data;
+
+            } catch (error) {
+
+                coachDebug('FAIL ' + action);
+
+                throw error;
+
+            } finally {
+
+                coachDebug(
+                    'END ' + action + ' | ' +
+                    Math.round(performance.now() - start) +
+                    ' ms'
+                );
+
+            }
+
+        },
+
+        // LOAD ARTICLES
+
+        async coachLoad() {
+
+            if (
+                this.coachLoading ||
+                this.coachBusy
+            ) return;
+
+            if (!this.coachSessionAlive()) {
+
+                this.coachRows = [];
+
+                this.coachError =
+                    'Coach session unavailable. Sign in again.';
+
+                return;
+
+            }
+
+            const epoch = this.coachEpoch;
+
+            this.coachLoading = true;
+            this.coachError = '';
+
+            try {
+
+                const data = await this.coachCall(
+                    'getCoachData'
+                );
+
+                if (epoch !== this.coachEpoch) return;
+
+                if (!Array.isArray(data.items)) {
+                    throw Error('Invalid article list');
+                }
+
+                this.coachRows = data.items
+                    .filter(row => row.status === 'h');
+
+                coachDebug(
+                    'Articles loaded: ' +
+                    this.coachRows.length
+                );
+
+            } catch (error) {
+
+                if (epoch === this.coachEpoch) {
+
+                    this.coachError =
+                        'Could not load articles. ' +
+                        'Check session or backend logs.';
+
+                }
+
+            } finally {
+
+                if (epoch === this.coachEpoch) {
+                    this.coachLoading = false;
+                }
+
+            }
+
+        },
+
+        // DISPLAY HELPERS
+
+        coachTopicLabel(id) {
+
+            const topic = COACH_TOPICS.find(
+                item => item.id === id
+            );
+
+            return topic ? topic.label : id;
+
+        },
+
+        coachFormatDate(value) {
+
+            const date = new Date(value);
+
+            if (!Number.isFinite(date.getTime())) {
+                return '—';
+            }
+
+            return date.toLocaleDateString(
+                'es-CO',
+                {
+                    day: '2-digit',
+                    month: 'short',
+                    year: 'numeric',
+                    timeZone: 'America/Bogota'
+                }
+            );
+
+        },
+
+        coachReadingTime(words) {
+
+            return Math.max(
+                1,
+                Math.ceil(
+                    (Number(words) || 0) /
+                    COACH_WORDS_PER_MINUTE
+                )
+            );
+
+        },
+
+        coachRenderHtml(html) {
+
+            try {
+
+                return coachSanitizeHtml(html);
+
+            } catch (error) {
+
+                return '';
+
+            }
+
+        },
+
+        // ACCORDION
+
+        coachToggleArticle(row) {
+
+            this.coachExpandedId =
+                this.coachExpandedId === row.idx
+                    ? null
+                    : row.idx;
+
+        },
+
+        // EDITOR MANAGEMENT
+
+        coachMountEditor() {
+
+            if (
+                !this.coachForm ||
+                !this.$refs.coachEditorHost ||
+                this.activeView !== 'coach'
+            ) return;
+
+            const host = this.$refs.coachEditorHost;
+
+            if (
+                this._coachEditor &&
+                host.contains(this._coachEditor.container)
+            ) return;
+
+            this.coachDestroyEditor();
+
+            if (
+                !window.Quill ||
+                !window.DOMPurify
+            ) {
+
+                this.coachError =
+                    'Rich text editor unavailable.';
+
+                return;
+
+            }
+
+            try {
+
+                const Size = Quill.import(
+                    'attributors/style/size'
+                );
+
+                Size.whitelist = COACH_FONT_SIZES;
+
+                Quill.register(Size, true);
+
+                const editorNode =
+                    document.createElement('div');
+
+                host.appendChild(editorNode);
+
+                const editor = new Quill(
+                    editorNode,
+                    {
+                        theme: 'snow',
+
+                        placeholder:
+                            'Write your thoughts here...',
+
+                        formats: COACH_FORMATS,
+
+                        modules: {
+                            toolbar: COACH_TOOLBAR,
+                            history: {
+                                delay: 1000,
+                                maxStack: 100,
+                                userOnly: true
+                            }
+                        }
+                    }
+                );
+
+                this._coachEditor = editor;
+                this.coachApplySpellcheck();
+
+                if (this.coachForm.content_html) {
+
+                    editor.clipboard.dangerouslyPasteHTML(
+                        coachSanitizeHtml(
+                            this.coachForm.content_html
+                        ),
+                        'silent'
+                    );
+
+                }
+
+                this.coachUpdateWordCount();
+
+                this._coachEditorHandler = () => {
+
+                    if (!this.coachForm) return;
+
+                    this.coachDirty = true;
+
+                    this.coachForm.content_html =
+                        editor.getSemanticHTML();
+
+                    this.coachUpdateWordCount();
+
+                };
+
+                editor.on(
+                    'text-change',
+                    this._coachEditorHandler
+                );
+
+                coachDebug('Editor initialized');
+
+            } catch (error) {
+
+                this.coachDestroyEditor();
+
+                this.coachError =
+                    'Could not initialize editor.';
+
+            }
+
+        },
+
+        coachApplySpellcheck() {
+
+            const editor = this._coachEditor;
+
+            if (!editor) return;
+
+            const language = this.coachSpellLanguage;
+
+            const enabled = language !== 'off';
+
+            editor.root.setAttribute(
+                'lang',
+                enabled ? language : 'en'
+            );
+
+            editor.root.setAttribute(
+                'spellcheck',
+                enabled ? 'true' : 'false'
+            );
+
+        },
+
+        coachDestroyEditor() {
+
+            if (this._coachEditor) {
+
+                if (this._coachEditorHandler) {
+
+                    this._coachEditor.off(
+                        'text-change',
+                        this._coachEditorHandler
+                    );
+
+                }
+
+                this._coachEditor.disable();
+
+            }
+
+            this._coachEditor = null;
+            this._coachEditorHandler = null;
+
+            if (this.$refs.coachEditorHost) {
+
+                this.$refs.coachEditorHost.innerHTML = '';
+
+            }
+
+        },
+
+        coachUpdateWordCount() {
+
+            const editor = this._coachEditor;
+
+            if (!editor) return;
+
+            const text = editor.getText().trim();
+
+            this.coachWords = text
+                ? text.split(/\s+/).length
+                : 0;
+
+        },
+
+        coachMarkDirty() {
+
+            this.coachDirty = true;
+
+        },
+
+        coachBeforeUnload(event) {
+
+            if (
+                this.coachDirty ||
+                this.coachBusy ||
+                this.coachPending
+            ) {
+
+                event.preventDefault();
+                event.returnValue = '';
+
+            }
+
+        },
+
+        // NEW ARTICLE
+
+        coachNew() {
+
+            if (
+                !this.coachSessionAlive() ||
+                this.coachBusy ||
+                this.coachLoading ||
+                this.coachForm ||
+                this.coachPending
+            ) return;
+
+            this.coachError = '';
+            this.coachNotice = '';
+
+            this.coachExpandedId = null;
+
+            this.coachFormId = crypto.randomUUID();
+            this.coachExpected = '';
+
+            this.coachForm = coachEmptyArticle();
+
+            this.coachDirty = false;
+            this.coachWords = 0;
+
+            this.$nextTick(() => {
+
+                this.coachMountEditor();
+
+                if (this.$refs.coachTitle) {
+                    this.$refs.coachTitle.focus();
+                }
+
+            });
+
+        },
+
+        // EDIT ARTICLE
+
+        coachEdit(row) {
+
+            if (
+                !this.coachSessionAlive() ||
+                this.coachBusy ||
+                this.coachLoading ||
+                this.coachForm ||
+                this.coachPending
+            ) return;
+
+            this.coachError = '';
+            this.coachNotice = '';
+
+            this.coachFormId = row.idx;
+            this.coachExpected = row.updated_at;
+
+            this.coachForm = {
+
+                title: row.title,
+                topic: row.topic,
+
+                content_html: coachSanitizeHtml(
+                    row.content_html
+                )
+
+            };
+
+            this.coachDirty = false;
+
+            this.$nextTick(() => {
+
+                this.coachMountEditor();
+
+                if (this.$refs.coachFormPanel) {
+
+                    this.$refs.coachFormPanel.scrollIntoView({
+                        behavior: 'smooth',
+                        block: 'start'
+                    });
+
+                }
+
+            });
+
+        },
+
+        // CANCEL / CLOSE
+
+        coachCancel() {
+
+            if (
+                this.coachBusy ||
+                this.coachPending
+            ) return;
+
+            if (
+                this.coachDirty &&
+                !window.confirm(
+                    'Discard unsaved changes?'
+                )
+            ) return;
+
+            this.coachCloseForm();
+
+        },
+
+        coachCloseForm() {
+
+            this.coachDestroyEditor();
+
+            this.coachForm = null;
+            this.coachFormId = '';
+            this.coachExpected = '';
+
+            this.coachDirty = false;
+            this.coachWords = 0;
+            this.coachFocusMode = false;
+
+        },
+
+        // SAVE ARTICLE
+
+        async coachSave() {
+
+            if (
+                !this.coachCanSave ||
+                !this._coachEditor
+            ) return;
+
+            if (this.coachPending) {
+
+                await this.coachRetryPending();
+
+                return;
+
+            }
+
+            try {
+
+                const html = coachSanitizeHtml(
+                    this._coachEditor.getSemanticHTML()
+                );
+
+                if (html.length > COACH_HTML_LIMIT) {
+
+                    this.coachError =
+                        'Article exceeds the 40,000 character HTML limit.';
+
+                    return;
+
+                }
+
+                const record = {
+
+                    title: this.coachForm.title.trim(),
+
+                    topic: this.coachForm.topic,
+
+                    content_html: html
+
+                };
+
+                const action = this.coachExpected
+
+                    ? 'updateCoachArticle'
+
+                    : 'saveCoachArticle';
+
+                this.coachPending = {
+
+                    action,
+
+                    payload: {
+
+                        id: this.coachFormId,
+
+                        expected_updated_at:
+                            this.coachExpected,
+
+                        record
+
+                    }
+
+                };
+
+                await this.coachCommit();
+
+            } catch (error) {
+
+                this.coachError =
+                    'Could not prepare article for saving.';
+
+            }
+
+        },
+
+        // STAR ARTICLE
+
+        async coachToggleStar(row) {
+
+            await this.coachMutation(
+                'setCoachStarred',
+                row,
+                {
+                    starred: !row.starred
+                }
+            );
+
+        },
+
+        // ARCHIVE / RESTORE
+
+        async coachToggleArchive(row) {
+
+            await this.coachMutation(
+                'setCoachArchived',
+                row,
+                {
+                    archived: !row.archived
+                }
+            );
+
+        },
+
+        // SOFT DELETE
+
+        async coachDelete(row) {
+
+            if (
+                this.coachBusy ||
+                this.coachForm ||
+                this.coachPending
+            ) return;
+
+            if (
+                !window.confirm(
+                    'Delete this article?'
+                )
+            ) return;
+
+            await this.coachMutation(
+                'softDeleteCoachArticle',
+                row
+            );
+
+        },
+
+        // MUTATION ENGINE
+
+        async coachMutation(
+            action,
+            row,
+            extra = {}
+        ) {
+
+            if (
+                !this.coachSessionAlive() ||
+                this.coachBusy ||
+                this.coachLoading ||
+                this.coachForm ||
+                this.coachPending
+            ) return;
+
+            this.coachPending = {
+
+                action,
+
+                payload: {
+
+                    id: row.idx,
+
+                    expected_updated_at:
+                        row.updated_at,
+
+                    ...extra
+
+                }
+
+            };
+
+            await this.coachCommit();
+
+        },
+
+        // VERIFIED WRITE
+
+        async coachCommit() {
+
+            if (
+                !this.coachPending ||
+                this.coachBusy
+            ) return;
+
+            const epoch = this.coachEpoch;
+
+            const pending = this.coachPending;
+
+            this.coachBusy = true;
+
+            this.coachError = '';
+            this.coachNotice = '';
+
+            if (this._coachEditor) {
+                this._coachEditor.disable();
+            }
+
+            try {
+
+                const data = await this.coachCall(
+                    pending.action,
+                    pending.payload
+                );
+
+                if (epoch !== this.coachEpoch) return;
+
+                if (
+                    !data ||
+                    data.verified !== true ||
+                    !data.item ||
+                    data.item.idx !== pending.payload.id
+                ) {
+
+                    throw Error('Unverified write');
+
+                }
+
+                const item = data.item;
+
+                const deleted =
+                    pending.action === 'softDeleteCoachArticle';
+
+                if (
+                    item.status !== (deleted ? 'n' : 'h')
+                ) {
+
+                    throw Error('Invalid article status');
+
+                }
+
+                if (
+                    pending.action === 'setCoachStarred' &&
+                    item.starred !== pending.payload.starred
+                ) {
+
+                    throw Error('Unverified starred state');
+
+                }
+
+                if (
+                    pending.action === 'setCoachArchived' &&
+                    item.archived !== pending.payload.archived
+                ) {
+
+                    throw Error('Unverified archived state');
+
+                }
+
+                this.coachRows = this.coachRows.filter(
+                    row => row.idx !== item.idx
+                );
+
+                if (!deleted) {
+
+                    this.coachRows.push(item);
+
+                }
+
+                this.coachPending = null;
+
+                switch (pending.action) {
+
+                    case 'saveCoachArticle':
+
+                        this.coachCloseForm();
+                        this.coachView = 'active';
+                        this.coachExpandedId = item.idx;
+                        this.coachNotice = 'Article saved';
+
+                        break;
+
+                    case 'updateCoachArticle':
+
+                        this.coachCloseForm();
+                        this.coachExpandedId = item.idx;
+                        this.coachNotice = 'Article updated';
+
+                        break;
+
+                    case 'setCoachStarred':
+
+                        this.coachNotice = item.starred
+
+                            ? 'Article starred'
+
+                            : 'Article unstarred';
+
+                        break;
+
+                    case 'setCoachArchived':
+
+                        this.coachExpandedId = null;
+
+                        this.coachNotice = item.archived
+
+                            ? 'Article archived'
+
+                            : 'Article restored';
+
+                        break;
+
+                    case 'softDeleteCoachArticle':
+
+                        this.coachExpandedId = null;
+                        this.coachNotice = 'Article deleted';
+
+                        break;
+
+                }
+
+                coachDebug('Article write verified');
+
+            } catch (error) {
+
+                if (epoch === this.coachEpoch) {
+
+                    this.coachError =
+                        'Operation not confirmed. ' +
+                        'Check the stored result before retrying.';
+
+                    coachDebug('Article write unconfirmed');
+
+                }
+
+            } finally {
+
+                if (epoch === this.coachEpoch) {
+
+                    this.coachBusy = false;
+
+                    if (
+                        this._coachEditor &&
+                        !this.coachPending
+                    ) {
+
+                        this._coachEditor.enable();
+
+                    }
+
+                }
+
+            }
+
+        },
+
+        // RECOVER PENDING OPERATION
+
+        async coachRetryPending() {
+
+            if (
+                !this.coachPending ||
+                this.coachBusy ||
+                this.coachLoading
+            ) return;
+
+            const epoch = this.coachEpoch;
+            const pending = this.coachPending;
+
+            this.coachBusy = true;
+
+            let retry = false;
+
+            try {
+
+                const data = await this.coachCall(
+                    'getCoachData'
+                );
+
+                if (epoch !== this.coachEpoch) return;
+
+                if (!Array.isArray(data.items)) {
+                    throw Error('Invalid recovery list');
+                }
+
+                this.coachRows = data.items;
+
+                const item = data.items.find(
+                    row => row.idx === pending.payload.id
+                );
+
+                let confirmed = false;
+
+                switch (pending.action) {
+
+                    case 'saveCoachArticle':
+
+                    case 'updateCoachArticle':
+
+                        confirmed = !!item &&
+                            item.title === pending.payload.record.title &&
+                            item.topic === pending.payload.record.topic &&
+                            coachSanitizeHtml(item.content_html) ===
+                            pending.payload.record.content_html;
+
+                        break;
+
+                    case 'setCoachStarred':
+
+                        confirmed = !!item &&
+                            item.starred === pending.payload.starred;
+
+                        break;
+
+                    case 'setCoachArchived':
+
+                        confirmed = !!item &&
+                            item.archived === pending.payload.archived;
+
+                        break;
+
+                    case 'softDeleteCoachArticle':
+
+                        confirmed = !item;
+
+                        break;
+
+                }
+
+                if (confirmed) {
+
+                    this.coachPending = null;
+
+                    this.coachCloseForm();
+
+                    this.coachError = '';
+
+                    this.coachNotice =
+                        'Stored result recovered successfully';
+
+                    return;
+
+                }
+
+                if (
+                    pending.action === 'saveCoachArticle' &&
+                    !item
+                ) {
+
+                    // Retry using the original UUID and payload.
+
+                    retry = true;
+
+                } else if (
+                    item &&
+                    item.updated_at ===
+                    pending.payload.expected_updated_at
+                ) {
+
+                    retry = true;
+
+                } else {
+
+                    this.coachError =
+                        'Article version changed. ' +
+                        'Review the stored article before continuing.';
+
+                }
+
+            } catch (error) {
+
+                if (epoch === this.coachEpoch) {
+
+                    this.coachError =
+                        'Could not recover the pending operation.';
+
+                }
+
+            } finally {
+
+                if (epoch === this.coachEpoch) {
+
+                    this.coachBusy = false;
+
+                }
+
+            }
+
+            if (
+                retry &&
+                epoch === this.coachEpoch
+            ) {
+
+                await this.coachCommit();
+
+            }
+
+        },
+
+        // ===================================================
+        // READING & FOCUS MODE
+        // ===================================================
+
+        coachOpenReading(row) {
+
+        if (
+            !row ||
+            !this.coachSessionAlive() ||
+            this.coachBusy ||
+            this.coachFocusMode
+        ) return;
+
+        this.coachReadingId = row.idx;
+
+        coachDebug('Reading mode opened');
+
+        },
+
+        coachCloseReading() {
+
+        this.coachReadingId = null;
+
+        coachDebug('Reading mode closed');
+
+        },
+
+        coachToggleFocus() {
+
+        if (!this.coachForm) return;
+
+        this.coachReadingId = null;
+
+        this.coachFocusMode =
+            !this.coachFocusMode;
+
+        coachDebug(
+            'Focus mode: ' + this.coachFocusMode
+        );
+
+        }
+
+    }
+
+};

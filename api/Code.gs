@@ -4,6 +4,13 @@
 var PARAMS_SHEET_ID = '1UJPefwcIOhF65ujBDE5FGEwJaHr-1-hddgC5BLWdGfE';
 var BD_SHEET_ID = '1IcQA1aWWz6aOZijOP8Nwpmr3Tp6bk0O6n4VBhCXWRQ0';
 //var BD_SHEET_ID = '1LNT5Et3GzxVx0X_mb5YrD0ZQWz0O76GRvF-JtPw0Gz0';
+
+/**
+ * MY SPACE - GLOBAL CONFIGURATION
+ */
+const MY_SPACE_SHEET_ID = '1BfzuYM8B83LoZJLPbm-ciDoUxmiyI4WuyxyuRkE6jc0';
+const HIDEN_SHEET_NAME = 'Hiden';
+
 /**
  * BD independiente para presupuesto / proyección.
  * Dentro de este Spreadsheet debe existir una hoja llamada BD.
@@ -96,11 +103,37 @@ function doPost(e) {
       return jsonOutput(apiError('No se recibió body en la petición'));
     }
 
-    var body = JSON.parse(e.postData.contents);
+        var body = JSON.parse(e.postData.contents);
     var action = body.action || '';
     var payload = body.payload || {};
 
     switch (action) {
+
+      // MY SPACE - HIDEN API
+      case 'getHidenConfig':
+      case 'hidenAuthenticate':
+      case 'getHidenData':
+      case 'revealHidenRecord':
+      case 'hidenPrepareRecord':
+      case 'saveHidenRecord':
+      case 'updateHidenRecord':
+      case 'softDeleteHidenRecord':
+      case 'setHidenArchived':
+      case 'hidenTouch':
+      case 'hidenLock':
+        return jsonOutput(hidenDispatch_(action, payload));
+
+      // MY SPACE - COACH API
+
+      case 'getCoachData':
+      case 'saveCoachArticle':
+      case 'updateCoachArticle':
+      case 'softDeleteCoachArticle':
+      case 'setCoachArchived':
+      case 'setCoachStarred':
+      case 'coachLogout':
+        return jsonOutput(coachDispatch_(action, payload));
+
       case 'validateLogin':
         return jsonOutput(validateLogin(payload));
 
@@ -256,10 +289,15 @@ function validateLogin(payload) {
         String(data[i][nameIdx]) === String(username) &&
         String(data[i][pswIdx]) === String(password)
       ) {
+        var coachSession = coachCreateSession_(
+          String(data[i][nameIdx])
+        );
+
         return apiSuccess({
           user: {
             name: data[i][nameIdx] || ''
-          }
+          },
+          coach_session: coachSession
         }, 'Login correcto');
       }
     }

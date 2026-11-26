@@ -1,24 +1,20 @@
 <div
-    v-if="activeView === 'hiden' || activeView === 'coach'"
+    v-if="activeView === 'hiden'"
     class="max-w-6xl mx-auto space-y-4 text-slate-700"
 >
-    <!-- COACH MODULE -->
-    <section
-        v-if="activeView === 'coach'"
-        class="bg-white rounded-xl p-6 border border-violet-200"
-    >
-        <h2 class="font-bold text-violet-800">
-            Coach
-        </h2>
-        <p class="text-sm text-gray-500">
-            Coming soon
-        </p>
-    </section>
+
     <!-- HIDEN MODULE -->
-    <section v-else class="space-y-2"
-        @pointerdown.capture="hidenActivity" @pointermove.capture="hidenActivity"
-        @keydown.capture="hidenActivity" @input.capture="hidenActivity"
-        @scroll.capture="hidenActivity" @wheel.capture="hidenActivity">
+
+    <section
+        class="space-y-2"
+        @pointerdown.capture="hidenActivity"
+        @pointermove.capture="hidenActivity"
+        @keydown.capture="hidenActivity"
+        @input.capture="hidenActivity"
+        @scroll.capture="hidenActivity"
+        @wheel.capture="hidenActivity"
+    >
+
         <!-- HEADER -->
         <header
             class="flex flex-wrap items-center justify-between gap-3"

@@ -124,7 +124,7 @@ const HIDEN_FRONTEND_DEBUG = true;
 new Vue({
   el: '#app',
 
-  mixins: [HidenMixin],
+  mixins: [HidenMixin, CoachMixin],
 
   data: {
     isCheckingUser: true,
@@ -2876,7 +2876,10 @@ new Vue({
           return;
         }
 
+        this.userEmail = response.data.user.email || '';
         this.userName = response.data.user.name || '';
+
+        this.coachSetSession(response.data.coach_session);
 
         this.prepareActiveViewLoader(this.activeView);
 
@@ -2901,6 +2904,7 @@ new Vue({
 
     logout() {
       this.hidenReset();
+      this.coachResetSession();
 
       this.clearInactivityTimer();
       this.unbindActivityListeners();
