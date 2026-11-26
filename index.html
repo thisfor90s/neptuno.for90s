@@ -25,7 +25,16 @@
   <meta name="twitter:title" content="Neptuno FZ - Gestor de Finanzas" />
   <meta name="twitter:description" content="Controla ingresos, gastos y métricas financieras en una app simple, visual y moderna." />
   <meta name="twitter:image" content="https://neptuno.for90s.com/images/neptuno-preview.png" />
+  <!-- Prevent uncompiled Vue template flash -->
+  <style>
+    [v-cloak] {
+      display: none !important;
+    }
 
+    body {
+      background-color: #F4F7F6;
+    }
+  </style>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/vue@2.6.14/dist/vue.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
@@ -77,7 +86,7 @@
        el cambio va en app.js.
   -->
 
-  <div id="app" class="h-full flex flex-col">
+  <div id="app" v-cloak class="h-full flex flex-col">
   
     <!-- BARRA DE NAVEGACIÓN -->
     <nav class="bg-tema-1 px-4 md:px-5 shadow-md z-30 relative border-b-[3px] border-tema-2 h-16 flex items-center shrink-0">
@@ -203,6 +212,80 @@
             <span class="sidebar-text truncate">Proyección</span>
           </div>
         </a>
+
+        <!-- MY SPACE - COLLAPSIBLE MENU -->
+        <div class="rounded-lg bg-violet-50 border border-violet-100">
+
+          <button
+            type="button"
+            @click="hidenToggleMenu()"
+            :aria-expanded="mySpaceOpen"
+            title="Mi Espacio"
+            class="w-full p-2 rounded-lg text-violet-800
+                   hover:bg-violet-200 transition-colors"
+          >
+            <div class="flex items-center sidebar-link-content">
+
+              <span
+                class="material-symbols-outlined sidebar-icon text-xl"
+                :class="isSidebarOpen ? 'mr-3' : ''"
+              >fingerprint</span>
+
+              <span class="sidebar-text truncate font-bold">
+                Mi Space
+              </span>
+
+              <span
+                v-if="isSidebarOpen || !isDesktopView"
+                class="material-symbols-outlined ml-auto text-lg"
+              >
+                {{ mySpaceOpen ? 'expand_less' : 'expand_more' }}
+              </span>
+
+            </div>
+          </button>
+
+          <div
+            v-if="mySpaceOpen && (isSidebarOpen || !isDesktopView)"
+            class="px-2 pb-2 space-y-1"
+          >
+
+            <button
+              type="button"
+              @click="openHiden()"
+              :class="[
+                'w-full flex items-center gap-2 px-3 py-2 rounded-md transition-colors',
+                activeView === 'hiden'
+                  ? 'bg-violet-200 text-violet-900 font-bold'
+                  : 'text-violet-700 hover:bg-violet-100'
+              ]"
+            >
+              <span class="material-symbols-outlined text-lg">
+                shield_lock
+              </span>
+              <span>Hiden</span>
+            </button>
+
+            <button
+              type="button"
+              @click="openCoach()"
+              :class="[
+                'w-full flex items-center gap-2 px-3 py-2 rounded-md transition-colors',
+                activeView === 'coach'
+                  ? 'bg-violet-200 text-violet-900 font-bold'
+                  : 'text-violet-700 hover:bg-violet-100'
+              ]"
+            >
+              <span class="material-symbols-outlined text-lg">
+                edit_note
+              </span>
+              <span>Coach</span>
+            </button>
+
+          </div>
+        </div>
+        <!-- END MY SPACE -->
+
       </div>
       <div class="mt-auto border-t border-gray-200 pt-3 text-tema-3"><a href="#" @click.prevent="logout" class="block p-2 text-red-600 hover:bg-red-600 hover:text-white rounded-md transition-all font-bold text-sm"><div class="flex items-center"><span class="material-symbols-outlined mr-3">logout</span><span class="sidebar-text">Salir</span></div></a></div>
     </aside>
@@ -234,7 +317,9 @@
               lista: 'format_list_bulleted',
               tesoreria: 'savings',
               dashboard: 'space_dashboard',
-              proyeccion: 'query_stats'
+              proyeccion: 'query_stats',
+              hiden: 'shield_lock',
+              coach: 'edit_note'
             }[activeView] || 'dashboard' }}
           </span>
 
@@ -244,7 +329,9 @@
               lista: 'Movimientos',
               tesoreria: 'Tesorería',
               dashboard: 'Dashboard Financiero',
-              proyeccion: 'Proyección'
+              proyeccion: 'Proyección',
+              hiden: 'Hiden',
+              coach: 'Coach'
             }[activeView] || '' }}
           </span>
         </div>
@@ -2596,6 +2683,9 @@
 
       <!-- Dashboard externo: cargado antes de montar Vue -->
       <div id="neptuno-dashboard-slot"></div>
+
+      <!-- MY SPACE MODULE SLOT -->
+      <div id="neptuno-hiden-slot"></div>
     </main>
 
     
@@ -2733,6 +2823,7 @@
 </div>
 
   <script src="./js/api.js"></script>
+  <script src="./js/hiden.js"></script>
   <script>
     // Cargar la plantilla ANTES de crear la instancia Vue.
     // Conserva todas las expresiones, eventos y directivas en el Vue raíz.
@@ -2744,6 +2835,41 @@
         const slot = document.getElementById('neptuno-dashboard-slot');
         if (!slot) throw new Error('Contenedor Dashboard no encontrado');
         slot.outerHTML = html;
+
+        // Load My Space before mounting the root Vue instance.
+        try {
+          const hidenResponse = await fetch(
+            './modules/hiden.html',
+            { cache: 'no-cache' }
+          );
+
+          if (!hidenResponse.ok) {
+            throw new Error('Hiden template unavailable');
+          }
+
+          const hidenSlot = document.getElementById(
+            'neptuno-hiden-slot'
+          );
+
+          if (!hidenSlot) {
+            throw new Error('Hiden slot not found');
+          }
+
+          hidenSlot.outerHTML = await hidenResponse.text();
+
+        } catch (error) {
+          const hidenSlot = document.getElementById(
+            'neptuno-hiden-slot'
+          );
+
+          if (hidenSlot) {
+            hidenSlot.outerHTML =
+              '<div v-if="activeView === \'hiden\' || activeView === \'coach\'">' +
+              'My Space is temporarily unavailable.' +
+              '</div>';
+          }
+        }
+
         const script = document.createElement('script');
         script.src = './js/app.js';
         script.onerror = function() {

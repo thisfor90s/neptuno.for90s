@@ -118,8 +118,13 @@ Vue.directive('click-outside', {
   }
 });
 
+// HIDEN - DEBUG CONFIGURATION
+const HIDEN_FRONTEND_DEBUG = true;
+
 new Vue({
   el: '#app',
+
+  mixins: [HidenMixin],
 
   data: {
     isCheckingUser: true,
@@ -2895,6 +2900,8 @@ new Vue({
     },
 
     logout() {
+      this.hidenReset();
+
       this.clearInactivityTimer();
       this.unbindActivityListeners();
 

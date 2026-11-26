@@ -1,0 +1,437 @@
+<div
+    v-if="activeView === 'hiden' || activeView === 'coach'"
+    class="max-w-6xl mx-auto space-y-4 text-slate-700"
+>
+    <!-- COACH MODULE -->
+    <section
+        v-if="activeView === 'coach'"
+        class="bg-white rounded-xl p-6 border border-violet-200"
+    >
+        <h2 class="font-bold text-violet-800">
+            Coach
+        </h2>
+        <p class="text-sm text-gray-500">
+            Coming soon
+        </p>
+    </section>
+    <!-- HIDEN MODULE -->
+    <section v-else class="space-y-2"
+        @pointerdown.capture="hidenActivity" @pointermove.capture="hidenActivity"
+        @keydown.capture="hidenActivity" @input.capture="hidenActivity"
+        @scroll.capture="hidenActivity" @wheel.capture="hidenActivity">
+        <!-- HEADER -->
+        <header
+            class="flex flex-wrap items-center justify-between gap-3"
+        >
+            <div>
+                <h2 class="text-2xl font-bold text-violet-800">
+                    Hiden
+                </h2>
+                <p class="text-sm text-gray-500">
+                    Personal credentials
+                </p>
+            </div>
+            <div class="flex gap-2">
+                <button
+                    v-if="hidenToken"
+                    type="button"
+                    @click="hidenReset()"
+                    class="border border-violet-300 rounded-lg px-3 py-2 text-violet-800"
+                >
+                    Lock
+                </button>
+                <button v-if="hidenToken" type="button"
+                    :disabled="hidenBusy || !!hidenPending || !!hidenForm || !!hidenPrompt"
+                    @click="hidenToggleArchived()"
+                    class="border border-violet-300 rounded-lg px-3 py-2 text-sm text-violet-800 disabled:opacity-40">
+                    {{ hidenShowArchived ? 'Active' : 'Archived (' + hidenArchivedCount + ')' }}
+                </button>
+                <button
+                    v-if="hidenToken && !hidenShowArchived"
+                    type="button"
+                    :disabled="hidenBusy || !!hidenPending || !!hidenForm"
+                    @click="hidenAddNew()"
+                    class="bg-violet-700 hover:bg-violet-800 text-white rounded-lg px-3 py-2 disabled:opacity-40"
+                >
+                    {{
+                        hidenBusy && !hidenPrompt && !hidenForm && !hidenPending
+                            ? 'Preparing…'
+                            : '+ Add new'
+                    }}
+                </button>
+            </div>
+        </header>
+        <!-- ERROR MESSAGE -->
+        <p
+            v-if="hidenError"
+            role="alert"
+            class="bg-red-50 text-red-700 rounded-lg p-3 text-sm"
+        >
+            {{ hidenError }}
+        </p>
+        <!-- SUCCESS MESSAGE -->
+        <p
+            v-if="hidenNotice"
+            class="text-violet-800 text-sm"
+        >
+            {{ hidenNotice }}
+        </p>
+        <!-- LOCKED VAULT -->
+        <div
+            v-if="!hidenToken"
+            class="bg-white rounded-xl border border-violet-200 p-8 text-center space-y-3"
+        >
+            <span
+                class="material-symbols-outlined text-violet-700 text-4xl"
+            >
+                lock
+            </span>
+            <p>Vault locked</p>
+            <button
+                type="button"
+                @click="hidenAsk('list')"
+                :disabled="hidenBusy"
+                class="bg-violet-700 text-white px-4 py-2 rounded-lg"
+            >
+                Unlock vault
+            </button>
+        </div>
+        <!-- AUTHORIZED VAULT -->
+        <template v-else>
+            <!-- CREATE / EDIT FORM -->
+            <form
+                v-if="hidenForm"
+                @submit.prevent="hidenSave"
+                class="bg-white border border-violet-200 rounded-xl p-4 space-y-3"
+            >
+                <h3 class="font-bold text-violet-800">
+                    {{
+                        hidenExpected
+                            ? 'Edit credential'
+                            : 'New credential'
+                    }}
+                </h3>
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    <label class="text-sm">
+                        Merchant *
+                        <input
+                            v-model="hidenForm.merchant"
+                            required
+                            maxlength="512"
+                            :disabled="hidenBusy"
+                            class="block w-full border rounded-lg p-2"
+                        >
+                    </label>
+                    <label class="text-sm">
+                        Username
+                        <input
+                            v-model="hidenForm.username"
+                            maxlength="512"
+                            :disabled="hidenBusy"
+                            class="block w-full border rounded-lg p-2"
+                        >
+                    </label>
+                    <label class="text-sm">
+                        Web password *
+                        <input
+                            v-model="hidenForm.web_password"
+                            :type="hidenFormVisible ? 'text' : 'password'"
+                            required
+                            maxlength="512"
+                            autocomplete="new-password"
+                            :disabled="hidenBusy"
+                            class="block w-full border rounded-lg p-2"
+                        >
+                    </label>
+                    <label class="text-sm">
+                        ATM password
+                        <input
+                            v-model="hidenForm.atm_password"
+                            :type="hidenFormVisible ? 'text' : 'password'"
+                            maxlength="512"
+                            autocomplete="new-password"
+                            :disabled="hidenBusy"
+                            class="block w-full border rounded-lg p-2"
+                        >
+                    </label>
+                    <label class="text-sm">
+                        Email
+                        <input
+                            v-model="hidenForm.email"
+                            maxlength="512"
+                            :disabled="hidenBusy"
+                            class="block w-full border rounded-lg p-2"
+                        >
+                    </label>
+                </div>
+                <!-- FORM ACTIONS -->
+                <div class="flex flex-wrap gap-2 justify-end">
+                    <button
+                        type="button"
+                        @click="hidenFormVisible = !hidenFormVisible"
+                        :disabled="hidenBusy"
+                        class="text-violet-700"
+                        aria-label="Toggle password visibility"
+                    >
+                        <span class="material-symbols-outlined">
+                            {{
+                                hidenFormVisible
+                                    ? 'visibility_off'
+                                    : 'visibility'
+                            }}
+                        </span>
+                    </button>
+                    <button
+                        type="button"
+                        @click="hidenHide()"
+                        :disabled="hidenBusy || !!hidenPending"
+                        class="border rounded-lg px-3 py-2"
+                    >
+                        Cancel
+                    </button>
+                    <button
+                        type="submit"
+                        :disabled="hidenBusy || !!hidenPending"
+                        class="bg-violet-700 text-white rounded-lg px-3 py-2 disabled:opacity-40"
+                    >
+                        {{ hidenBusy ? 'Saving…' : 'Save' }}
+                    </button>
+                </div>
+            </form>
+            <!-- SEARCH -->
+            <input
+                v-model="hidenSearch"
+                placeholder="Search merchant, username or email"
+                class="w-full border border-violet-200 rounded-lg p-3 bg-white"
+            >
+            <!-- EMPTY STATE -->
+            <p
+                v-if="!hidenFiltered.length"
+                class="text-sm text-gray-500"
+            >
+                {{ hidenShowArchived ? 'No archived credentials found.' : 'No active credentials found.' }}
+            </p>
+            <!-- CREDENTIAL LIST -->
+            <div
+                v-for="row in hidenFiltered"
+                :key="row.idx"
+                class="bg-white border border-violet-100 rounded-lg px-2 py-1.5 grid grid-cols-2 lg:grid-cols-6 gap-x-2 gap-y-1 items-center text-xs leading-tight break-all"
+            >
+                <!-- MERCHANT -->
+                <div>
+                    <small class="text-gray-500 text-[10px] leading-tight">
+                        Merchant
+                    </small>
+                    <div class="font-bold">
+                        {{ row.merchant }}
+                    </div>
+                </div>
+                <!-- USERNAME -->
+                <div>
+                    <small class="text-gray-500 text-[10px] leading-tight">
+                        Username
+                    </small>
+                    <div>
+                        {{ row.username || '—' }}
+                    </div>
+                </div>
+                <!-- WEB PASSWORD -->
+                <div>
+                    <small class="text-gray-500 text-[10px] leading-tight">
+                        Web password
+                    </small>
+                    <div>
+                        {{
+                            hidenVisible &&
+                            hidenVisible.idx === row.idx
+                                ? hidenVisible.web_password
+                                : '••••••••'
+                        }}
+                    </div>
+                </div>
+                <!-- ATM PASSWORD -->
+                <div>
+                    <small class="text-gray-500 text-[10px] leading-tight">
+                        ATM password
+                    </small>
+                    <div>
+                        {{
+                            hidenVisible &&
+                            hidenVisible.idx === row.idx
+                                ? (hidenVisible.atm_password || '—')
+                                : (row.has_atm_password ? '••••' : '—')
+                        }}
+                    </div>
+                </div>
+                <!-- EMAIL -->
+                <div>
+                    <small class="text-gray-500 text-[10px] leading-tight">
+                        Email
+                    </small>
+                    <div>
+                        {{ row.email || '—' }}
+                    </div>
+                </div>
+                <!-- RECORD ACTIONS -->
+                <div class="flex gap-1 justify-end col-span-2 lg:col-span-1">
+                    <!-- REVEAL / HIDE -->
+                    <button
+                        type="button"
+                        :disabled="hidenBusy || !!hidenPending || !!hidenForm"
+                        @click="hidenVisible && hidenVisible.idx === row.idx
+                            ? hidenHide()
+                            : hidenReveal(row)"
+                        aria-label="Reveal or hide passwords"
+                        class="text-violet-700 disabled:opacity-30 inline-flex items-center justify-center min-w-[36px] min-h-[36px] lg:min-w-[24px] lg:min-h-[24px]"
+                    >
+                        <span class="material-symbols-outlined" style="font-size:18px;line-height:1">
+                            {{
+                                hidenVisible &&
+                                hidenVisible.idx === row.idx
+                                    ? 'visibility_off'
+                                    : 'visibility'
+                            }}
+                        </span>
+                    </button>
+                    <!-- COPY WEB PASSWORD -->
+                    <button
+                        type="button"
+                        :disabled="hidenBusy ||
+                            !!hidenPending ||
+                            !!hidenForm ||
+                            !!hidenPrompt"
+                        @click="hidenCopyWeb(row)"
+                        :title="hidenCopiedId === row.idx
+                            ? 'Copied'
+                            : 'Copy web password'"
+                        :aria-label="hidenCopiedId === row.idx
+                            ? 'Copied'
+                            : 'Copy web password'"
+                        :class="hidenCopiedId === row.idx
+                            ? 'text-green-600'
+                            : 'text-violet-700'"
+                        class="disabled:opacity-30
+                            inline-flex items-center justify-center
+                            min-w-[36px] min-h-[36px]
+                            lg:min-w-[24px] lg:min-h-[24px]"
+                    >
+
+                        <span
+                            class="material-symbols-outlined"
+                            style="font-size:18px;line-height:1"
+                        >
+                            {{
+                                hidenCopiedId === row.idx
+                                    ? 'check'
+                                    : 'content_copy'
+                            }}
+                        </span>
+
+                    </button>
+                    <!-- EDIT -->
+                    <button
+                        type="button"
+                        :disabled="hidenBusy ||
+                            !!hidenPending ||
+                            !!hidenForm ||
+                            !hidenVisible ||
+                            hidenVisible.idx !== row.idx"
+                        @click="hidenEdit(row)"
+                        aria-label="Edit"
+                        title="Reveal passwords before editing"
+                        class="text-violet-700 disabled:opacity-30 inline-flex items-center justify-center min-w-[36px] min-h-[36px] lg:min-w-[24px] lg:min-h-[24px]"
+                    >
+                        <span class="material-symbols-outlined" style="font-size:18px;line-height:1">
+                            edit
+                        </span>
+                    </button>
+                    <!-- ARCHIVE / RESTORE -->
+                    <button type="button"
+                        :disabled="hidenBusy || !!hidenPending || !!hidenForm || !!hidenPrompt"
+                        @click="hidenSetArchived(row)"
+                        :aria-label="row.archived === true ? 'Unarchive' : 'Archive'"
+                        :title="row.archived === true ? 'Unarchive' : 'Archive'"
+                        class="text-violet-700 disabled:opacity-30 inline-flex items-center justify-center min-w-[36px] min-h-[36px] lg:min-w-[24px] lg:min-h-[24px]">
+                        <span class="material-symbols-outlined" style="font-size:18px;line-height:1">{{ row.archived === true ? 'unarchive' : 'archive' }}</span>
+                    </button>
+                    <!-- DELETE -->
+                    <button
+                        type="button"
+                        :disabled="hidenBusy ||
+                            !!hidenPending ||
+                            !!hidenForm ||
+                            !hidenVisible ||
+                            hidenVisible.idx !== row.idx"
+                        @click="hidenDelete(row)"
+                        aria-label="Delete"
+                        title="Reveal passwords before deleting"
+                        class="text-red-600 disabled:opacity-30 inline-flex items-center justify-center min-w-[36px] min-h-[36px] lg:min-w-[24px] lg:min-h-[24px]"
+                    >
+                        <span class="material-symbols-outlined" style="font-size:18px;line-height:1">
+                            delete
+                        </span>
+                    </button>
+                </div>
+            </div>
+        </template>
+        <!-- PIN AUTHENTICATION MODAL -->
+        <div
+            v-if="hidenPrompt"
+            class="fixed inset-0 z-[70] bg-black/50 flex items-center justify-center p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Unlock credentials"
+        >
+            <form
+                @submit.prevent="hidenUnlock"
+                class="bg-white rounded-2xl shadow-xl p-6 w-full max-w-sm space-y-4"
+            >
+                <div class="text-center">
+                    <span
+                        class="material-symbols-outlined text-4xl text-violet-700"
+                    >
+                        lock
+                    </span>
+                    <h3 class="font-bold text-xl">
+                        Unlock vault
+                    </h3>
+                    <p class="text-sm text-gray-500">
+                        Enter your six-character PIN
+                    </p>
+                </div>
+                <input
+                    v-model="hidenPin"
+                    type="password"
+                    maxlength="6"
+                    minlength="6"
+                    pattern="[A-Za-z0-9]{6}"
+                    required
+                    autocomplete="off"
+                    :disabled="hidenBusy"
+                    class="w-full border border-violet-300 rounded-lg p-3 text-center tracking-widest"
+                >
+                <p
+                    v-if="hidenError"
+                    class="text-red-600 text-sm"
+                >
+                    {{ hidenError }}
+                </p>
+                <button
+                    type="submit"
+                    :disabled="hidenBusy"
+                    class="w-full bg-violet-700 text-white rounded-lg p-3 disabled:opacity-40"
+                >
+                    {{ hidenBusy ? 'Verifying…' : 'Unlock' }}
+                </button>
+                <button
+                    type="button"
+                    :disabled="hidenBusy"
+                    @click="hidenCancelPrompt()"
+                    class="w-full text-gray-600"
+                >
+                    Cancel
+                </button>
+            </form>
+        </div>
+    </section>
+</div>
