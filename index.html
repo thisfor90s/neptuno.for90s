@@ -48,6 +48,7 @@
   <script src="https://cdn.jsdelivr.net/npm/quill@2.0.3/dist/quill.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/dompurify@3/dist/purify.min.js"></script>
 
+  <script src="./js/themes.js"></script>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/vue@2.6.14/dist/vue.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
@@ -579,8 +580,11 @@
       theme: {
         extend: {
           colors: {
-            'tema-1': '#013362',
-            'tema-2': '#87D8C2',
+            'tema-1': 'rgb(var(--neptuno-primary-rgb, 1 51 98) / <alpha-value>)',
+            'tema-2': 'rgb(var(--neptuno-accent-rgb, 135 216 194) / <alpha-value>)',
+            'theme-light': 'rgb(var(--neptuno-light-rgb, 234 242 250) / <alpha-value>)',
+            'theme-secondary': 'rgb(var(--neptuno-secondary-rgb, 86 174 217) / <alpha-value>)',
+            'theme-hover': 'rgb(var(--neptuno-hover-rgb, 2 74 133) / <alpha-value>)',
             'tema-3': '#070806',
             'tema-4': '#1C6227',
             'tema-5': '#56AED9',
@@ -634,16 +638,16 @@
             <div class="absolute inset-0 bg-white"></div>
 
             <!-- Desvanecido diagonal verde -->
-            <div class="absolute inset-0 bg-gradient-to-br from-[#EFFFF8] via-[#87D8C2]/45 to-[#1C6227]/10"></div>
+            <div class="absolute inset-0 bg-gradient-to-br from-theme-light via-tema-2/45 to-tema-1/10"></div>
 
             <!-- Luz suave desde la esquina superior izquierda -->
-            <div class="absolute -top-5 -left-5 w-14 h-14 rounded-full bg-[#1C6227]/20 blur-xl"></div>
+            <div class="absolute -top-5 -left-5 w-14 h-14 rounded-full bg-tema-1/20 blur-xl"></div>
 
             <!-- Desvanecido más suave hacia esquina inferior derecha -->
-            <div class="absolute -bottom-5 -right-5 w-14 h-14 rounded-full bg-[#87D8C2]/20 blur-xl"></div>
+            <div class="absolute -bottom-5 -right-5 w-14 h-14 rounded-full bg-tema-2/20 blur-xl"></div>
 
             <!-- Diamante -->
-            <span class="relative material-symbols-outlined text-[24px] bg-gradient-to-br from-tema-1 via-tema-4 to-tema-2 bg-clip-text text-transparent">
+            <span class="relative material-symbols-outlined text-[24px] bg-gradient-to-br from-tema-1 via-theme-secondary to-tema-2 bg-clip-text text-transparent">
               diamond
             </span>
           </div>
@@ -658,9 +662,21 @@
             <div class="mt-1 flex items-center gap-1.5 text-white/75 text-[10px] leading-none font-medium tracking-wide">
               <span class="truncate">Luis Prieto</span>
 
-              <span class="inline-flex items-center bg-gradient-to-br from-white via-[#EFFFF8] to-[#87D8C2]/40 text-tema-4 border border-[#87D8C2]/40 px-1.5 py-[2px] rounded-full text-[8px] font-black lowercase tracking-wide shadow-sm">
-                by for90s
-              </span>
+              <div class="relative" v-click-outside="themeCloseSelector" @keydown.esc.stop="themeCloseSelector">
+                <button type="button" @click="themeToggleSelector" :aria-expanded="themeSelectorOpen ? 'true' : 'false'" aria-controls="neptuno-theme-selector" aria-label="Seleccionar tema financiero" class="inline-flex items-center bg-gradient-to-br from-white via-theme-light to-tema-2/40 text-tema-1 border border-tema-2/40 px-1.5 py-[2px] rounded-full text-[8px] font-black lowercase tracking-wide shadow-sm focus-visible:ring-2 focus-visible:ring-white">
+                  by for90s
+                </button>
+                <div v-if="themeSelectorOpen" id="neptuno-theme-selector" class="absolute left-0 top-full mt-2 w-48 max-w-[calc(100vw-7rem)] max-h-[70dvh] overflow-y-auto bg-white text-tema-3 rounded-lg border border-gray-200 shadow-xl z-50 p-2 normal-case tracking-normal leading-normal" role="group" aria-label="Temas financieros">
+                  <p class="px-2 py-1 text-xs font-bold text-tema-1">Tema financiero</p>
+                  <button v-for="theme in themeCatalog" :key="theme.id" type="button" @click="themeSelect(theme.id)" :aria-pressed="financialThemeId === theme.id ? 'true' : 'false'" :class="financialThemeId === theme.id ? 'bg-theme-light font-bold' : 'hover:bg-gray-100'" class="w-full flex items-center gap-2 px-2 py-1.5 rounded text-left text-xs">
+                    <span class="w-4 h-4 rounded-full shrink-0 border border-gray-200" :style="{ backgroundColor: theme.primary }"></span>
+                    <span class="flex-1">{{ theme.name }}</span>
+                    <span v-if="financialThemeId === theme.id" class="material-symbols-outlined text-sm text-tema-1">check</span>
+                  </button>
+                  <p class="border-t border-gray-200 mt-1 pt-2 px-2 text-[10px] text-violet-700">My Space: Royal Violet</p>
+                  <p v-if="themeStorageWarning" class="px-2 py-1 text-[10px] text-amber-700" role="status">Preferencia no guardada en este navegador.</p>
+                </div>
+              </div>
             </div>
           </div>
 
@@ -697,7 +713,7 @@
       <form @submit.prevent="handleLogin" class="space-y-5 text-left">
         <div><label class="block text-sm font-medium text-gray-700">Usuario</label><input type="text" v-model="loginForm.username" required class="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-tema-1 outline-none transition-all"></div>
         <div><label class="block text-sm font-medium text-gray-700">Contraseña</label><input type="password" v-model="loginForm.password" required class="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-tema-1 outline-none transition-all"></div>
-        <button type="submit" :disabled="!isLoginFormValid || isLoggingIn" class="w-full bg-tema-1 text-white font-bold py-2.5 rounded-md hover:bg-tema-5 hover:text-tema-1 transition-colors flex justify-center items-center">
+        <button type="submit" :disabled="!isLoginFormValid || isLoggingIn" class="w-full bg-tema-1 text-white font-bold py-2.5 rounded-md hover:bg-theme-hover transition-colors flex justify-center items-center">
           <span v-if="!isLoggingIn">Ingresar</span><div v-else class="loader-small loader-white ml-2"></div>
         </button>
       </form>
@@ -713,7 +729,7 @@
     <aside :class="['bg-white shadow-xl pt-4 pb-4 border-r border-gray-300 sidebar-transition z-20 flex flex-col h-full', isDesktopView ? 'relative' : 'absolute top-0 bottom-0 left-0', isDesktopView ? (isSidebarOpen ? 'sidebar-open px-4' : 'sidebar-closed px-1') : 'sidebar-open px-4', !isDesktopView && !showSidebar ? '-translate-x-full' : 'translate-x-0']">
       <div class="space-y-1.5 flex-1 text-sm text-tema-3">
         <div v-if="isDesktopView" class="flex mb-4" :class="isSidebarOpen ? 'justify-end' : 'justify-center'">
-          <button @click="isSidebarOpen = !isSidebarOpen" class="text-tema-1 p-1 rounded-md transition duration-150 bg-tema-5/20 hover:bg-tema-1 hover:text-white flex items-center justify-center shadow-sm">
+          <button @click="isSidebarOpen = !isSidebarOpen" class="text-tema-1 p-1 rounded-md transition duration-150 bg-theme-secondary/20 hover:bg-tema-1 hover:text-white flex items-center justify-center shadow-sm">
             <span class="material-symbols-outlined text-xl">{{ isSidebarOpen ? 'first_page' : 'last_page' }}</span>
           </button>
         </div>
@@ -882,7 +898,7 @@
           <div class="flex items-center mb-4 text-red-500"><span class="material-symbols-outlined text-3xl mr-2">error</span><h3 class="text-xl font-bold">Error</h3></div>
           <p class="mb-4 text-sm text-tema-3">No se pudo procesar la transacción:</p>
           <div class="bg-red-50 p-3 rounded text-xs font-mono mb-6 text-red-800 break-words">{{ failedErrorMessage }}</div>
-          <div class="flex justify-end"><button @click="showErrorModal = false" class="bg-tema-1 text-white font-bold py-2 px-6 rounded hover:bg-tema-5 hover:text-tema-1 transition-all">Entendido</button></div>
+          <div class="flex justify-end"><button @click="showErrorModal = false" class="bg-tema-1 text-white font-bold py-2 px-6 rounded hover:bg-theme-hover transition-all">Entendido</button></div>
         </div>
       </div>
 
@@ -1450,7 +1466,7 @@
 
                 <span>
                   Dif:
-                  <b :class="totalCuadreDiferencia === 0 ? 'text-white/60' : (totalCuadreDiferencia > 0 ? 'text-tema-2' : 'text-red-300')">
+                  <b :class="totalCuadreDiferencia === 0 ? 'text-white/60' : (totalCuadreDiferencia > 0 ? 'text-[#87D8C2]' : 'text-red-300')">
                     {{ totalCuadreDiferencia === 0 ? '$ 0' : (totalCuadreDiferencia > 0 ? '+ $ ' : '- $ ') + formatInput(Math.abs(totalCuadreDiferencia)) }}
                   </b>
                 </span>
@@ -2197,7 +2213,7 @@
             <button
               @click="saveProjectionTasks"
               :disabled="projectionPendingTasksList.length === 0 || isSavingProjection"
-              class="shrink-0 bg-tema-1 text-white font-black text-[9px] uppercase tracking-wider px-3 py-1.5 rounded-md shadow hover:bg-tema-5 hover:text-tema-1 transition-all flex items-center gap-1 disabled:opacity-40 disabled:cursor-not-allowed">
+              class="shrink-0 bg-tema-1 text-white font-black text-[9px] uppercase tracking-wider px-3 py-1.5 rounded-md shadow hover:bg-theme-hover transition-all flex items-center gap-1 disabled:opacity-40 disabled:cursor-not-allowed">
               <span v-if="!isSavingProjection && !projectionSaveSuccess" class="material-symbols-outlined text-[14px]">save</span>
               <span v-if="isSavingProjection" class="loader-small loader-white"></span>
               <span v-if="projectionSaveSuccess" class="material-symbols-outlined text-[14px]">check_circle</span>
@@ -2667,7 +2683,7 @@
                         <button
                           v-if="!isProjectionRowEditing(row) && !projectionDeletedRows[row.key]"
                           @click="editProjectionRow(row)"
-                          class="text-tema-1 hover:text-tema-5 transition-colors"
+                          class="text-tema-1 hover:text-theme-hover transition-colors"
                           :title="row.isVirtual ? 'Crear presupuesto' : 'Editar presupuesto'">
                           <span class="material-symbols-outlined text-[17px]">
                             {{ row.isVirtual ? 'add_circle' : 'edit' }}
@@ -3152,7 +3168,7 @@
 
               <button
                 @click="prepareProjectionCopyPreview"
-                class="bg-tema-1 text-white font-black text-[10px] uppercase tracking-widest px-4 py-2 rounded-lg hover:bg-tema-5 hover:text-tema-1 transition-all">
+                class="bg-tema-1 text-white font-black text-[10px] uppercase tracking-widest px-4 py-2 rounded-lg hover:bg-theme-hover transition-all">
                 Generar vista previa
               </button>
 
@@ -3243,7 +3259,7 @@
       @click="openRegistrarPGModal"
       aria-label="Abrir Registrar P&G"
       title="Registrar P&G"
-      class="fixed right-4 md:right-6 z-40 w-14 h-14 rounded-full bg-tema-1 text-white shadow-xl flex items-center justify-center border-2 border-tema-2 hover:bg-tema-4 active:scale-95 transition-all focus:outline-none focus:ring-2 focus:ring-tema-2"
+      class="fixed right-4 md:right-6 z-40 w-14 h-14 rounded-full bg-tema-1 text-white shadow-xl flex items-center justify-center border-2 border-tema-2 hover:bg-theme-hover active:scale-95 transition-all focus:outline-none focus:ring-2 focus:ring-tema-2"
       :style="{
         bottom: isDesktopView
           ? '56px'

@@ -124,7 +124,7 @@ const HIDEN_FRONTEND_DEBUG = true;
 new Vue({
   el: '#app',
 
-  mixins: [HidenMixin, CoachMixin],
+  mixins: [HidenMixin, CoachMixin, ThemeMixin],
 
   data: {
     isCheckingUser: true,
@@ -2173,7 +2173,7 @@ new Vue({
       }
 
       if (start && end && value > start && value < end) {
-        return 'bg-blue-100 text-tema-1';
+        return 'bg-theme-light text-tema-1';
       }
 
       return 'text-gray-600 hover:bg-tema-bg';
@@ -2291,7 +2291,7 @@ new Vue({
       }
 
       if (start && end && value > start && value < end) {
-        return 'bg-blue-100 text-tema-1';
+        return 'bg-theme-light text-tema-1';
       }
 
       return 'text-gray-600 hover:bg-tema-bg';
