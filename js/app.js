@@ -124,7 +124,7 @@ const HIDEN_FRONTEND_DEBUG = true;
 new Vue({
   el: '#app',
 
-  mixins: [HidenMixin, CoachMixin, ThemeMixin],
+  mixins: [HidenMixin, CoachMixin, ThemeMixin, CoachShareMixin],
 
   data: {
     isCheckingUser: true,

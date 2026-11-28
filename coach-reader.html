@@ -1,0 +1,172 @@
+
+<!doctype html>
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="referrer" content="no-referrer">
+    <meta name="robots" content="noindex,nofollow">
+
+    <style>
+        /* COACH PUBLIC READER - LOADING STATE */
+
+        #status {
+            padding: 24px;
+            text-align: center;
+        }
+
+        #status.is-loading {
+            position: fixed;
+            inset: 0;
+            z-index: 9999;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            background: #ffffff;
+            margin: 0;
+            padding: 24px;
+        }
+
+        #status.is-loading::before {
+            content: "";
+            display: block;
+            width: 36px;
+            height: 36px;
+            margin-bottom: 16px;
+            border: 3px solid #ede9fe;
+            border-top-color: #6d28d9;
+            border-radius: 50%;
+            animation: reader-spin .8s linear infinite;
+        }
+
+        .reader-loading-title {
+            color: #6d28d9;
+            font-size: 16px;
+            font-weight: 600;
+            line-height: 1.5;
+        }
+
+        .reader-loading-signature {
+            color: #94a3b8;
+            font-size: 12px;
+            font-weight: 400;
+            margin-top: 4px;
+        }
+
+        @keyframes reader-spin {
+            to {
+                transform: rotate(360deg);
+            }
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            #status.is-loading::before {
+                animation: none;
+            }
+        }
+    </style>
+
+    <title>Coach | Reading room</title>
+
+    <link rel="stylesheet" href="./css/coach-reader.css">
+
+    <script defer src="https://cdn.jsdelivr.net/npm/dompurify@3.2.7/dist/purify.min.js"></script>
+    <script defer src="./js/api.js"></script>
+    <script defer src="./js/coach-reader.js"></script>
+</head>
+
+<body>
+
+    <main>
+
+        <header id="brand" hidden>
+            Coach <span>· by for90s</span>
+        </header>
+
+        <div id="status"
+             class="is-loading"
+             role="status"
+             aria-live="polite"
+             aria-busy="true">
+
+            <span class="reader-loading-title">
+                Loading
+            </span>
+
+            <span class="reader-loading-signature">
+                by for90s
+            </span>
+
+        </div>
+
+        <noscript>
+            JavaScript is required to read this publication.
+            <style>
+                #status {
+                    display: none !important;
+                }
+            </style>
+        </noscript>
+
+        <article id="publication" hidden>
+            <h1 id="title"></h1>
+            <div id="metadata"></div>
+            <div id="content"></div>
+        </article>
+
+        <section id="comments" hidden>
+
+            <h2>Comments</h2>
+
+            <div id="comment-list"></div>
+
+            <button id="more" hidden>
+                Load more
+            </button>
+
+            <form id="comment-form" hidden>
+
+                <label for="comment">
+                    Write an anonymous comment
+                </label>
+
+                <textarea id="comment"
+                          maxlength="1000"
+                          required
+                          rows="4"></textarea>
+
+                <button type="submit">
+                    Submit comment
+                </button>
+
+            </form>
+
+            <p id="comment-status" role="status"></p>
+
+        </section>
+
+    </main>
+
+    <script>
+        window.addEventListener("load", function () {
+
+            if (window.coachReaderStarted === true) {
+                return;
+            }
+
+            const status = document.getElementById("status");
+
+            status.classList.remove("is-loading");
+            status.setAttribute("aria-busy", "false");
+
+            status.textContent =
+                "Reader could not start. Please reload the page.";
+
+        }, { once: true });
+    </script>
+
+</body>
+
+</html>

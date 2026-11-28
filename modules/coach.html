@@ -116,10 +116,27 @@
                     </div>
                 </div>
                 <div ref="coachEditorHost" class="coach-editor-host"></div>
+                <div v-if="coachImagePanel" class="mt-2 p-3 border border-violet-200 rounded-lg bg-violet-50 space-y-2">
+                    <div class="text-xs font-semibold text-violet-800">Image settings</div>
+                    <input v-model="coachImageSrc" type="url" placeholder="https://thisfor90s.github.io/cdn_images_for90s/..." aria-label="Image URL" class="w-full border rounded-md p-2 text-xs" @keydown.enter.prevent>
+                    <input v-model="coachImageAlt" maxlength="500" placeholder="Alternative text" aria-label="Alternative text" class="w-full border rounded-md p-2 text-xs" @keydown.enter.prevent>
+                    <label class="block text-xs">Width: {{ coachImageWidth }}%
+                        <input v-model.number="coachImageWidth" type="range" min="20" max="100" step="5" class="w-full accent-violet-700">
+                    </label>
+                    <select v-model="coachImageAlign" aria-label="Image alignment" class="border rounded-md p-2 text-xs">
+                        <option value="left">Left</option><option value="center">Center</option><option value="right">Right</option>
+                    </select>
+                    <p v-if="coachImageError" class="text-xs text-red-700">{{ coachImageError }}</p>
+                    <div class="flex flex-wrap justify-end gap-2 text-xs">
+                        <button v-if="coachImageIndex !== null" type="button" @click="coachRemoveImage" class="text-red-700 px-2 py-1">Remove</button>
+                        <button type="button" @click="coachCloseImage" class="border rounded px-2 py-1">Cancel</button>
+                        <button type="button" @click="coachApplyImage" class="bg-violet-700 text-white rounded px-3 py-1">{{ coachImageIndex === null ? 'Insert' : 'Apply' }}</button>
+                    </div>
+                </div>
                 <div class="flex justify-between items-center
                         text-xs text-slate-400 mt-2">
                     <span>
-                        {{ coachWords }} words
+                        {{ coachWords }} words · {{ coachImageCount }} images
                     </span>
                     <span v-if="coachDirty">
                         Unsaved changes
@@ -265,7 +282,7 @@
                             <span class="text-slate-400">
                                 {{ coachFormatDate(row.created_at) }}
                             </span>
-                            <span class="text-slate-400">
+                            <span v-if="row.word_count > 0" class="text-slate-400">
                                 · {{ coachReadingTime(row.word_count) }}
                                 min read
                             </span>
@@ -339,6 +356,8 @@
                                 : 'archive' }}
                             </span>
                         </button>
+                        <button type="button" @click="csOpen(row,'share')" :disabled="coachBusy || !!coachForm || !!coachPending" title="Share publication" aria-label="Share publication" class="coach-action text-violet-700"><span class="material-symbols-outlined">share</span></button>
+                        <button type="button" @click="csOpen(row,'insights')" :disabled="coachBusy || !!coachForm || !!coachPending" title="Publication insights" aria-label="Publication insights" class="coach-action text-violet-700"><span class="material-symbols-outlined">info</span></button>
                         <!-- SOFT DELETE -->
                         <button type="button" @click="coachDelete(row)" :disabled="coachBusy ||
                                 !!coachForm ||
@@ -364,7 +383,7 @@
                 <div class="flex flex-wrap items-center gap-2 mt-1 text-[11px] text-slate-400">
                     <span class="text-violet-700">{{ coachTopicLabel(coachReadingArticle.topic) }}</span>
                     <span>{{ coachFormatDate(coachReadingArticle.created_at) }}</span>
-                    <span>· {{ coachReadingTime(coachReadingArticle.word_count) }} min read</span>
+                    <span v-if="coachReadingArticle.word_count > 0">· {{ coachReadingTime(coachReadingArticle.word_count) }} min read</span>
                 </div>
             </div>
             <button type="button" @click="coachCloseReading()" title="Exit reading mode" aria-label="Exit reading mode"
@@ -381,4 +400,139 @@
             <span>Updated: {{ coachFormatDate(coachReadingArticle.updated_at) }}</span>
         </footer>
     </section>
+    <!-- COACH PUBLISHING STUDIO -->
+    <div v-if="csPanel" class="fixed inset-0 z-[10000] bg-black/40 flex items-center justify-center p-3" @click.self="csClose()" @keydown.esc="csClose()">
+      <section role="dialog" aria-modal="true" aria-label="Publication manager" class="bg-white rounded-xl shadow-xl w-full max-w-2xl max-h-[90vh] overflow-y-auto p-4 space-y-3 text-sm">
+        <header class="flex items-center justify-between gap-2"><div><h3 class="font-bold text-violet-800">{{ csPanel === 'share' ? 'Share publication' : 'Publication insights' }}</h3><p class="text-xs break-words">{{ csArticle.title }}</p></div><button type="button" @click="csClose()" aria-label="Close" class="text-violet-700">✕</button></header>
+        <p v-if="csBusy" role="status">Loading...</p><p v-if="csError" role="alert" class="text-red-600">{{ csError }}</p><p v-if="csNotice" role="status" class="text-violet-700">{{ csNotice }}</p>
+        <fieldset :disabled="csBusy" class="space-y-3">
+          <template v-if="csPanel === 'share'">
+            <p class="text-xs">{{ csActive ? 'Active link' : 'No active link' }}</p>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <label v-for="(label,key) in {show_brand:'Coach · by for90s',show_views:'Total views',show_unique:'Unique visitors',show_reading_time:'Estimated reading time',show_created_at:'Creation date',show_updated_at:'Last updated date',show_comments:'Show comments',allow_comments:'Allow anonymous comments',moderate_comments:'Require approval'}" :key="key" class="flex items-center gap-2 text-xs"><input type="checkbox" v-model="csSettings[key]" class="accent-violet-700">{{ label }}</label>
+            </div>
+
+            <!-- PUBLICATION TITLE COLOR -->
+
+            <div class="border border-violet-100
+                        rounded-lg p-3 space-y-3">
+
+                <div class="flex items-center justify-between">
+
+                    <span class="text-xs font-semibold text-violet-800">
+                        Title color
+                    </span>
+
+                    <button
+                        type="button"
+                        @click="csSettings.title_color = '#6D28D9'"
+                        class="text-xs text-violet-700">
+                        Reset default
+                    </button>
+
+                </div>
+
+                <!-- QUICK COLOR PALETTE -->
+
+                <div class="flex flex-wrap gap-2">
+
+                    <button
+                        v-for="color in [
+                            '#6D28D9',
+                            '#292536',
+                            '#013362',
+                            '#065F46',
+                            '#991B1B',
+                            '#B45309',
+                            '#475569',
+                            '#BE185D',
+                            '#4338CA',
+                            '#115E59'
+                        ]"
+                        :key="color"
+                        type="button"
+                        :title="color"
+                        :aria-label="'Title color ' + color"
+                        :aria-pressed="csSettings.title_color === color"
+                        @click="csSettings.title_color = color"
+                        :style="{ backgroundColor: color }"
+                        class="w-7 h-7 rounded-full
+                            flex items-center justify-center
+                            text-white">
+
+                        <span
+                            v-if="csSettings.title_color === color"
+                            class="material-symbols-outlined"
+                            style="font-size:16px">
+                            check
+                        </span>
+
+                    </button>
+
+                </div>
+
+                <!-- CUSTOM COLOR -->
+
+                <div class="flex items-center gap-2">
+
+                    <input
+                        type="color"
+                        v-model="csSettings.title_color"
+                        aria-label="Custom title color"
+                        class="w-10 h-9 border border-slate-200
+                            rounded cursor-pointer">
+
+                    <input
+                        type="text"
+                        v-model.trim="csSettings.title_color"
+                        maxlength="7"
+                        placeholder="#6D28D9"
+                        aria-label="Hexadecimal title color"
+                        class="w-28 border border-slate-200
+                            rounded px-2 py-2 text-xs uppercase">
+
+                </div>
+
+                <!-- LIVE PREVIEW -->
+
+                <div class="bg-slate-50 rounded-lg p-3">
+
+                    <p class="text-[10px] uppercase
+                            text-slate-400 mb-2">
+                        Title preview
+                    </p>
+
+                    <p
+                        :style="{
+                            color: /^#[0-9a-fA-F]{6}$/.test(
+                                csSettings.title_color || ''
+                            )
+                                ? csSettings.title_color
+                                : '#6D28D9'
+                        }"
+                        class="text-lg font-bold break-words">
+
+                        {{ csArticle.title }}
+
+                    </p>
+
+                </div>
+
+            </div>
+
+            <label class="block text-xs">Expiration <select v-model="csExpiry" class="border rounded p-2 ml-2"><option v-if="csActive" value="keep">Keep current</option><option value="0">No expiration</option><option value="1">24 hours</option><option value="7">7 days</option><option value="30">30 days</option></select></label>
+            <p v-if="csActive" class="text-xs">Expires: {{ csActive.expires_at ? csDate(csActive.expires_at) : 'Never' }}</p>
+            <div v-if="csLink" class="flex gap-2"><input readonly :value="csLink" class="border rounded p-2 min-w-0 flex-1 text-xs" aria-label="Publication URL"><button type="button" @click="csCopy()" class="text-violet-700">Copy</button></div>
+            <p v-else-if="csActive" class="text-xs text-slate-500">The original token is not stored. Replace the link if you no longer have it.</p>
+            <div class="flex flex-wrap gap-2"><button v-if="csActive" type="button" @click="csSaveSettings()" class="bg-violet-700 text-white rounded px-3 py-2">Save settings</button><button type="button" @click="csGenerate()" class="border border-violet-300 text-violet-700 rounded px-3 py-2">{{ csPendingToken ? 'Retry generation' : csActive ? 'Replace link' : 'Generate link' }}</button><button v-if="csActive" type="button" @click="csRevoke()" class="text-red-600 px-2">Revoke</button></div>
+          </template>
+          <template v-else>
+            <nav class="flex gap-3 text-violet-700"><button v-for="t in ['metrics','visits','comments']" :key="t" type="button" @click="csSelectTab(t)" :class="{'font-bold underline':csTab===t}">{{ t }}</button></nav>
+            <div v-if="csTab==='metrics' && csMetrics" class="grid grid-cols-2 sm:grid-cols-3 gap-2"><div v-for="(v,k) in {'Total views':csMetrics.access_count,'Unique visitors':csMetrics.unique_count,'Estimated read':csMetrics.estimated_minutes===null?'—':csMetrics.estimated_minutes+' min','Average reading':csDuration(csMetrics.average_reading_seconds),'Approved comments':csMetrics.approved_comments,'Pending comments':csMetrics.pending_comments,'Last visit':csDate(csMetrics.last_access_at)}" :key="k" class="border rounded p-3"><p class="text-xs text-slate-500">{{ k }}</p><strong class="text-violet-800">{{ v }}</strong></div></div>
+            <div v-if="csTab==='visits'" class="overflow-x-auto"><table class="w-full text-xs text-left"><thead><tr><th>Date &amp; time</th><th>Visitor</th><th>Session</th><th>Duration</th></tr></thead><tbody><tr v-for="v in csVisits" :key="v.idx" class="border-t"><td class="py-2">{{ csDate(v.started_at) }}</td><td :title="v.visitor_hash">{{ v.visitor_hash.slice(0,10) }}</td><td :title="v.session_hash">{{ v.session_hash.slice(0,10) }}</td><td>{{ csDuration(v.reading_seconds) }}</td></tr></tbody></table><p v-if="!csVisits.length">No visits</p><div class="flex justify-between"><button type="button" :disabled="!csVisitOffset" @click="csSelectTab('visits',Math.max(0,csVisitOffset-20))">Previous</button><span>{{ csVisitTotal }} records</span><button type="button" :disabled="csVisitOffset+20>=csVisitTotal" @click="csSelectTab('visits',csVisitOffset+20)">Next</button></div></div>
+            <div v-if="csTab==='comments'" class="space-y-2"><article v-for="c in csComments" :key="c.idx" class="border rounded p-3"><p class="text-xs">Anonymous · {{ csDate(c.created_at) }} · {{ c.status }}</p><p class="whitespace-pre-wrap break-words">{{ c.comment_text }}</p><div v-if="c.status!=='deleted'" class="flex gap-3 text-xs"><button type="button" @click="csModerate(c,'approved')">Approve</button><button type="button" @click="csModerate(c,'rejected')">Reject</button><button type="button" @click="csModerate(c,'deleted')" class="text-red-600">Delete</button></div></article><p v-if="!csComments.length">No comments</p><div class="flex justify-between"><button type="button" :disabled="!csCommentOffset" @click="csSelectTab('comments',Math.max(0,csCommentOffset-20))">Previous</button><span>{{ csCommentTotal }} records</span><button type="button" :disabled="csCommentOffset+20>=csCommentTotal" @click="csSelectTab('comments',csCommentOffset+20)">Next</button></div></div>
+          </template>
+        </fieldset>
+      </section>
+    </div>
 </div>

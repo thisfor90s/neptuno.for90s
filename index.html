@@ -2,6 +2,26 @@
 <html lang="es">
 <head>
   <meta charset="UTF-8" />
+
+  <!-- COACH - PUBLIC READER ROUTING -->
+  <script>
+    (() => {
+      const params = new URLSearchParams(
+        window.location.search
+      );
+
+      if (!params.has('note')) return;
+
+      const reader = new URL(
+        './coach-reader.html',
+        window.location.href
+      );
+
+      reader.search = window.location.search;
+
+      window.location.replace(reader.href);
+    })();
+  </script>
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 
   <title>Neptuno FZ - Gestor de Finanzas</title>
@@ -571,6 +591,33 @@
       }
 
   }
+
+    /* COACH - RESPONSIVE IMAGES */
+
+    .coach-module .ql-editor img,
+    .coach-module .coach-reading-content img {
+        display: inline-block;
+        max-width: 100%;
+        height: auto;
+        vertical-align: middle;
+        border-radius: 4px;
+    }
+
+    .coach-module .ql-align-center {
+        text-align: center;
+    }
+
+    .coach-module .ql-align-right {
+        text-align: right;
+    }
+
+    .coach-module .ql-align-left {
+        text-align: left;
+    }
+
+    .coach-module .coach-editor-host .ql-editor img {
+        cursor: pointer;
+    }
 
   </style>
 
@@ -3384,9 +3431,10 @@
 </div>
 
   <script src="./js/api.js"></script>
-  <script src="./js/hiden.js"></script>
-  <script src="./js/coach.js"></script>
-  <script>
+<script src="./js/hiden.js"></script>
+<script src="./js/coach.js"></script>
+<script src="./js/coach-share.js"></script>
+<script>
     // Cargar la plantilla ANTES de crear la instancia Vue.
     // Conserva todas las expresiones, eventos y directivas en el Vue raíz.
     (async function loadDashboardTemplate() {
@@ -3486,7 +3534,7 @@
         }
 
         const script = document.createElement('script');
-        script.src = './js/app.js';
+        script.src = './js/app.js?v=coach-studio-01';
         script.onerror = function() {
           console.error('[NEPTUNO] No se pudo cargar js/app.js');
         };

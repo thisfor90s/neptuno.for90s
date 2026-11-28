@@ -131,11 +131,30 @@ function doPost(e) {
       case 'softDeleteCoachArticle':
       case 'setCoachArchived':
       case 'setCoachStarred':
+      
       case 'coachLogout':
         return jsonOutput(coachDispatch_(action, payload));
 
+      // MY SPACE - COACH SECURE SHARE API
+
+      case 'createCoachShare':
+      case 'updateCoachShareSettings':
+      case 'getCoachShareStatus':
+      case 'revokeCoachShare':
+      case 'getCoachShareInsights':
+      case 'getCoachShareVisits':
+      case 'getCoachShareComments':
+      case 'moderateCoachComment':
+      case 'getCoachSharedArticle':
+      case 'registerCoachVisit':
+      case 'updateCoachReadingTime':
+      case 'submitCoachComment':
+      case 'getCoachPublicComments':
+        return jsonOutput(coachShareDispatch_(action, payload));
+
       case 'validateLogin':
         return jsonOutput(validateLogin(payload));
+
 
       
       case 'saveTransaction':

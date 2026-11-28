@@ -20,6 +20,11 @@ const COACH_MAX_TITLE_LENGTH = 250;
 const COACH_MAX_HTML_LENGTH = 40000;
 const COACH_MAX_TEXT_LENGTH = 40000;
 
+// Exact HTTPS CDN hostnames. Configure before enabling images.
+const COACH_IMAGE_HOSTS = ['thisfor90s.github.io'];
+const COACH_IMAGE_PATH_PREFIX = '/cdn_images_for90s/';
+const COACH_MAX_IMAGES = 20;
+
 const COACH_HEADERS = [
   'idx',
   'title',
@@ -305,6 +310,9 @@ function coachValidateHtml_(html) {
   var normalized = html
     .replace(/<br\s*\/?>/gi, '<br/>')
     .replace(/<hr\s*\/?>/gi, '<hr/>')
+    .replace(/<img\b(?:[^<>"']|"[^"]*"|'[^']*')*?>/gi, function(tag) {
+      return tag.replace(/\s*\/?>$/, '/>');
+    })
     .replace(/&nbsp;/g, '&#160;');
 
   var document;
@@ -331,12 +339,13 @@ function coachValidateHtml_(html) {
     'u', 's', 'strike',
     'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
     'ul', 'ol', 'li',
-    'blockquote', 'pre', 'code', 'a'
+    'blockquote', 'pre', 'code', 'a', 'img'
   ];
 
   var textParts = [];
 
   var nodeCount = 0;
+  var imageCount = 0;
 
   function walk(element, depth) {
 
@@ -384,6 +393,14 @@ function coachValidateHtml_(html) {
 
       }
     );
+
+    if (tag === 'img') {
+      coachRequire_(!!element.getAttribute('src') &&
+        element.getAllContent().length === 0, 'Invalid image structure');
+      imageCount++;
+      coachRequire_(imageCount <= COACH_MAX_IMAGES, 'Too many images');
+      textParts.push(' ');
+    }
 
     // Process child elements and text nodes.
 
@@ -443,7 +460,7 @@ function coachValidateHtml_(html) {
     .trim();
 
   coachRequire_(
-    text.length > 0,
+    text.length > 0 || imageCount > 0,
     'Article content is empty'
   );
 
@@ -467,7 +484,37 @@ function coachValidateHtml_(html) {
 // 06. HTML ATTRIBUTE VALIDATION
 // =====================================================
 
+function coachValidateImageUrl_(value, hosts) {
+  // Deliberately strict: no credentials, ports, fragments or backslashes.
+  var match = typeof value === 'string' && value.length <= 2048 &&
+    /^https:\/\/([a-z0-9.-]+)\/[^\s\\<>"'#]+$/i.exec(value);
+  coachRequire_(!!match && !/[\x00-\x20\x7f]/.test(value) &&
+    hosts.indexOf(match[1].toLowerCase()) !== -1 &&
+    value.slice(match[0].indexOf('/', 8)).startsWith(COACH_IMAGE_PATH_PREFIX) &&
+    !/[?]/.test(value) &&
+    !/%(?:2e|2f|5c|25|0[0-9a-f]|1[0-9a-f]|7f)/i.test(value) &&
+    !/(?:^|\/)\.{1,2}(?:\/|[?]|$)/.test(value),
+    'Unsupported image URL');
+}
+
 function coachValidateAttribute_(tag, name, value) {
+
+  if (tag === 'img') {
+    if (name === 'src') {
+      coachValidateImageUrl_(value, COACH_IMAGE_HOSTS);
+    } else if (name === 'alt') {
+      coachRequire_(value.length <= 500, 'Invalid image alt');
+    } else if (name === 'width') {
+      coachRequire_(/^(?:[2-9][0-9]|100)%$/.test(value), 'Invalid image width');
+    } else if (name === 'loading') {
+      coachRequire_(value === 'lazy', 'Invalid image loading');
+    } else if (name === 'referrerpolicy') {
+      coachRequire_(value === 'no-referrer', 'Invalid image referrer policy');
+    } else {
+      throw new Error('Unsupported HTML attribute');
+    }
+    return;
+  }
 
   if (name === 'style') {
 
@@ -1279,7 +1326,14 @@ function coachDispatch_(action, payload) {
     'Coach headers not found',
     'Written article could not be verified',
     'Written values could not be verified',
-    'Invalid record version'
+    'Invalid record version',
+    'Unsupported image URL',
+    'Invalid image structure',
+    'Too many images',
+    'Invalid image alt',
+    'Invalid image width',
+    'Invalid image loading',
+    'Invalid image referrer policy'
   ];
 
   if (COACH_ACTIONS.indexOf(action) === -1) {
@@ -1861,4 +1915,35 @@ function testCoachSecurity() {
     'RESULT: ALL SECURITY TESTS PASSED'
   );
 
+}
+
+// CDN tests use a synthetic hostname; no network or spreadsheet writes.
+function testCoachImages() {
+  var hosts = ['cdn.example.com'];
+  coachValidateImageUrl_('https://cdn.example.com/cdn_images_for90s/photo.webp', hosts);
+  testCoachAssert_(true, 'HTTPS allowlist');
+  ['http://cdn.example.com/a', 'https://cdn.example.com.evil.test/a',
+   'https://cdn.example.com@evil.test/a', 'data:image/png;base64,AAAA',
+   'https://cdn.example.com:443/a',
+   'https://cdn.example.com/other/a.png',
+   'https://cdn.example.com/cdn_images_for90s/../a.png',
+   'https://cdn.example.com/cdn_images_for90s/%2e%2e/a.png'].forEach(function(url) {
+    testCoachReject_(function() { coachValidateImageUrl_(url, hosts); },
+      'Unsupported image URL');
+  });
+  coachValidateImageUrl_('https://thisfor90s.github.io/cdn_images_for90s/portada_coco_front_ppt.png', COACH_IMAGE_HOSTS);
+  testCoachAssert_(true, 'Configured GitHub Pages URL');
+  coachValidateAttribute_('img', 'width', '75%');
+  testCoachReject_(function() { coachValidateAttribute_('img', 'width', '101%'); }, 'Invalid image width');
+  testCoachReject_(function() { coachValidateAttribute_('img', 'onerror', 'alert(1)'); }, 'Unsupported HTML attribute');
+  testCoachReject_(function() { coachValidateHtml_('<img alt="test">'); }, 'Invalid image structure');
+  if (COACH_IMAGE_HOSTS.length) {
+    var html = '<p class="ql-align-center"><img src="https://' + COACH_IMAGE_HOSTS[0] + '/cdn_images_for90s/test.webp" width="75%" alt="Test"></p>';
+    var result = coachValidateHtml_(html);
+    testCoachAssert_(result.wordCount === 0 && result.text === '', 'Image-only article');
+    testCoachAssert_(coachValidateHtml_(html + '<p>Hello world</p>').wordCount === 2, 'Mixed content');
+  } else {
+    Logger.log('[SKIP] Image-only and mixed content: configure CDN hostname first');
+  }
+  Logger.log('RESULT: IMAGE TESTS COMPLETED');
 }

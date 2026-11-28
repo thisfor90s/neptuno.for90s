@@ -41,7 +41,7 @@ const COACH_TOOLBAR = [
     [{ list: 'ordered' }, { list: 'bullet' }],
     [{ indent: '-1' }, { indent: '+1' }],
     [{ align: [] }],
-    ['blockquote', 'link'],
+    ['blockquote', 'link', 'image'],
     ['clean']
 ];
 
@@ -58,7 +58,7 @@ const COACH_FORMATS = [
     'indent',
     'align',
     'blockquote',
-    'link'
+    'link', 'image', 'width', 'alt'
 ];
 
 // =====================================================
@@ -103,6 +103,40 @@ function coachEmptyArticle() {
 // 04. HTML SANITIZATION
 // =====================================================
 
+function coachImageUrlValid(value) {
+    return typeof value === 'string' && value.length <= 2048 &&
+        /^https:\/\/thisfor90s\.github\.io\/cdn_images_for90s\/[^\s\\<>"'#?]+$/i.test(value) &&
+        !/[\x00-\x20\x7f]/.test(value) &&
+        !/%(?:2e|2f|5c|25|0[0-9a-f]|1[0-9a-f]|7f)/i.test(value) &&
+        !/(?:^|\/)\.{1,2}(?:\/|$)/.test(value) &&
+        value.slice(value.indexOf('/', 8)).startsWith('/cdn_images_for90s/');
+}
+
+function coachRegisterImageFormat() {
+    const Image = Quill.import('formats/image');
+    if (Image.coachSafeImage) return;
+    class CoachImage extends Image {
+        static create(value) {
+            const node = document.createElement('img');
+            node.setAttribute('referrerpolicy', 'no-referrer');
+            node.setAttribute('loading', 'lazy');
+            if (coachImageUrlValid(value)) node.setAttribute('src', value);
+            return node;
+        }
+        static sanitize(value) {
+            return coachImageUrlValid(value) ? value : '';
+        }
+        static formats(node) {
+            const formats = super.formats(node);
+            delete formats.height;
+            if (!/^(?:[2-9][0-9]|100)%$/.test(formats.width || '')) delete formats.width;
+            return formats;
+        }
+    }
+    CoachImage.coachSafeImage = true;
+    Quill.register(CoachImage, true);
+}
+
 function coachSanitizeHtml(html) {
 
     if (!window.DOMPurify) {
@@ -118,7 +152,7 @@ function coachSanitizeHtml(html) {
                 'u', 's', 'strike',
                 'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
                 'ul', 'ol', 'li',
-                'blockquote', 'pre', 'code', 'a'
+                'blockquote', 'pre', 'code', 'a', 'img'
             ],
 
             ALLOWED_ATTR: [
@@ -127,7 +161,7 @@ function coachSanitizeHtml(html) {
                 'href',
                 'target',
                 'rel',
-                'data-list'
+                'data-list', 'src', 'alt', 'width', 'loading', 'referrerpolicy'
             ],
 
             ALLOW_DATA_ATTR: false,
@@ -158,6 +192,21 @@ function coachSanitizeHtml(html) {
             el.remove();
             return;
         }
+
+        if (el.tagName === 'IMG') {
+            const src = el.getAttribute('src') || '';
+            if (!coachImageUrlValid(src)) { el.remove(); return; }
+            const width = el.getAttribute('width') || '100%';
+            const alt = (el.getAttribute('alt') || '').slice(0, 500);
+            Array.from(el.attributes).forEach(attr => el.removeAttribute(attr.name));
+            el.setAttribute('referrerpolicy', 'no-referrer');
+            el.setAttribute('loading', 'lazy');
+            el.setAttribute('src', src);
+            el.setAttribute('alt', alt);
+            el.setAttribute('width', /^(?:[2-9][0-9]|100)%$/.test(width) ? width : '100%');
+            return;
+        }
+        ['src', 'alt', 'width', 'loading', 'referrerpolicy'].forEach(name => el.removeAttribute(name));
 
         // Restrict CSS classes.
 
@@ -315,6 +364,7 @@ function coachSanitizeHtml(html) {
     return container.innerHTML
         .replace(/<br\s*\/?>/gi, '<br/>')
         .replace(/<hr\s*\/?>/gi, '<hr/>')
+        .replace(/<img\b[^>]*>/gi, tag => tag.replace(/\s*\/?>$/, '/>'))
         .replace(/&nbsp;/g, '&#160;');
 
 }
@@ -356,6 +406,14 @@ const CoachMixin = {
 
             coachDirty: false,
             coachWords: 0,
+            coachImageCount: 0,
+            coachImagePanel: false,
+            coachImageSrc: '',
+            coachImageAlt: '',
+            coachImageWidth: 75,
+            coachImageAlign: 'center',
+            coachImageIndex: null,
+            coachImageError: '', 
             coachFocusMode: false,
             coachReadingId: null,
             coachSpellLanguage: 'en-US',
@@ -618,7 +676,9 @@ const CoachMixin = {
                 !!this.coachForm &&
                 !!this.coachForm.title.trim() &&
                 !!this.coachForm.topic &&
-                this.coachWords > 0 &&
+                (this.coachWords > 0 || this.coachImageCount > 0) &&
+                this.coachImageCount <= 20 &&
+                !this.coachImagePanel &&
                 !this.coachBusy &&
                 !this.coachLoading
             );
@@ -950,6 +1010,7 @@ const CoachMixin = {
                 Size.whitelist = COACH_FONT_SIZES;
 
                 Quill.register(Size, true);
+                coachRegisterImageFormat();
 
                 const editorNode =
                     document.createElement('div');
@@ -967,7 +1028,12 @@ const CoachMixin = {
                         formats: COACH_FORMATS,
 
                         modules: {
-                            toolbar: COACH_TOOLBAR,
+                            toolbar: { container: COACH_TOOLBAR, handlers: {
+                                image: () => this.coachOpenImage()
+                            } },
+                            clipboard: { matchers: [['IMG', (node, delta) => {
+                                return coachImageUrlValid(node.getAttribute('src')) ? delta : new (Quill.import('delta'))();
+                            }]] },
                             history: {
                                 delay: 1000,
                                 maxStack: 100,
@@ -978,6 +1044,12 @@ const CoachMixin = {
                 );
 
                 this._coachEditor = editor;
+                this._coachImageClick = event => {
+                    if (event.target.tagName !== 'IMG' || !editor.isEnabled()) return;
+                    const blot = Quill.find(event.target);
+                    if (blot) this.coachOpenImage(editor.getIndex(blot));
+                };
+                editor.root.addEventListener('click', this._coachImageClick);
                 this.coachApplySpellcheck();
 
                 if (this.coachForm.content_html) {
@@ -997,6 +1069,7 @@ const CoachMixin = {
 
                     if (!this.coachForm) return;
 
+                    this.coachCloseImage();
                     this.coachDirty = true;
 
                     this.coachForm.content_html =
@@ -1059,10 +1132,12 @@ const CoachMixin = {
 
                 }
 
+                this._coachEditor.root.removeEventListener('click', this._coachImageClick);
                 this._coachEditor.disable();
 
             }
 
+            this.coachCloseImage();
             this._coachEditor = null;
             this._coachEditorHandler = null;
 
@@ -1074,12 +1149,65 @@ const CoachMixin = {
 
         },
 
+        coachOpenImage(index = null) {
+            const editor = this._coachEditor;
+            if (!editor || !editor.isEnabled() || this.coachBusy || this.coachPending) return;
+            const range = editor.getSelection(true);
+            this.coachImageIndex = Number.isInteger(index) ? index : null;
+            this._coachImageInsertIndex = range ? range.index : editor.getLength() - 1;
+            const op = this.coachImageIndex === null ? null : editor.getContents(index, 1).ops[0];
+            this.coachImageSrc = op?.insert?.image || '';
+            this.coachImageAlt = op?.attributes?.alt || '';
+            this.coachImageWidth = parseInt(op?.attributes?.width || '75', 10);
+            this.coachImageAlign = index === null ? 'center' : (editor.getFormat(index, 1).align || 'left');
+            this.coachImageError = '';
+            this.coachImagePanel = true;
+        },
+
+        coachCloseImage() {
+            this.coachImagePanel = false;
+            this.coachImageIndex = null;
+            this.coachImageError = '';
+        },
+
+        coachApplyImage() {
+            const editor = this._coachEditor;
+            if (!editor || !editor.isEnabled() || this.coachBusy || this.coachPending) return;
+            const src = this.coachImageSrc.trim();
+            const width = Number(this.coachImageWidth);
+            if (!coachImageUrlValid(src) || !Number.isInteger(width) || width < 20 || width > 100 || this.coachImageAlt.length > 500) {
+                this.coachImageError = 'Use an authorized HTTPS image URL and a width of 20–100%.';
+                return;
+            }
+            const existing = this.coachImageIndex !== null;
+            if (!existing && this.coachImageCount >= 20) { this.coachImageError = 'Maximum 20 images.'; return; }
+            const index = existing ? this.coachImageIndex : Math.min(this._coachImageInsertIndex, editor.getLength() - 1);
+            if (existing && !editor.getContents(index, 1).ops[0]?.insert?.image) { this.coachCloseImage(); return; }
+            const Delta = Quill.import('delta');
+            let change = new Delta().retain(index);
+            if (existing) change = change.delete(1);
+            else if (index > 0 && editor.getText(index - 1, 1) !== '\n') change = change.insert('\n');
+            change = change.insert({ image: src }, { width: width + '%', alt: this.coachImageAlt });
+            if (!existing) change = change.insert('\n', { align: this.coachImageAlign === 'left' ? undefined : this.coachImageAlign });
+            editor.updateContents(change, 'user');
+            if (existing) editor.formatLine(index, 1, 'align', this.coachImageAlign === 'left' ? false : this.coachImageAlign, 'user');
+            this.coachCloseImage();
+        },
+
+        coachRemoveImage() {
+            const editor = this._coachEditor;
+            const index = this.coachImageIndex;
+            if (editor && editor.isEnabled() && !this.coachBusy && !this.coachPending && index !== null && editor.getContents(index, 1).ops[0]?.insert?.image) editor.deleteText(index, 1, 'user');
+            this.coachCloseImage();
+        },
+
         coachUpdateWordCount() {
 
             const editor = this._coachEditor;
 
             if (!editor) return;
 
+            this.coachImageCount = editor.getContents().ops.filter(op => op.insert && typeof op.insert === "object" && op.insert.image).length;
             const text = editor.getText().trim();
 
             this.coachWords = text
@@ -1133,6 +1261,7 @@ const CoachMixin = {
 
             this.coachDirty = false;
             this.coachWords = 0;
+            this.coachImageCount = 0;
 
             this.$nextTick(() => {
 
@@ -1224,6 +1353,7 @@ const CoachMixin = {
 
             this.coachDirty = false;
             this.coachWords = 0;
+            this.coachImageCount = 0;
             this.coachFocusMode = false;
 
         },
@@ -1251,6 +1381,12 @@ const CoachMixin = {
                     this._coachEditor.getSemanticHTML()
                 );
 
+                const parsed = document.createElement('template');
+                parsed.innerHTML = html;
+                if (parsed.content.querySelectorAll('img').length !== this.coachImageCount) {
+                    this.coachError = 'Remove unsupported images before saving.';
+                    return;
+                }
                 if (html.length > COACH_HTML_LIMIT) {
 
                     this.coachError =
