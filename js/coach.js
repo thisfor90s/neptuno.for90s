@@ -103,6 +103,35 @@ function coachEmptyArticle() {
 // 04. HTML SANITIZATION
 // =====================================================
 
+function coachNormalizeTextSpaces(root) {
+
+    const walker = document.createTreeWalker(
+        root,
+        NodeFilter.SHOW_TEXT
+    );
+
+    let node;
+
+    while ((node = walker.nextNode())) {
+
+        const parent = node.parentElement;
+
+        // Preserve whitespace in code blocks.
+        if (parent && parent.closest('pre, code')) {
+            continue;
+        }
+
+        // Normalize isolated non-breaking spaces.
+        // Preserve consecutive spaces used for indentation.
+        node.nodeValue = node.nodeValue.replace(
+            /(?<!\u00A0)\u00A0(?!\u00A0)/g,
+            ' '
+        );
+
+    }
+
+}
+
 function coachImageUrlValid(value) {
     return typeof value === 'string' && value.length <= 2048 &&
         /^https:\/\/thisfor90s\.github\.io\/cdn_images_for90s\/[^\s\\<>"'#?]+$/i.test(value) &&
@@ -357,6 +386,10 @@ function coachSanitizeHtml(html) {
 
     });
 
+        // Normalize text after HTML sanitization.
+
+    coachNormalizeTextSpaces(fragment);
+
     const container = document.createElement('div');
 
     container.appendChild(fragment);
@@ -364,7 +397,10 @@ function coachSanitizeHtml(html) {
     return container.innerHTML
         .replace(/<br\s*\/?>/gi, '<br/>')
         .replace(/<hr\s*\/?>/gi, '<hr/>')
-        .replace(/<img\b[^>]*>/gi, tag => tag.replace(/\s*\/?>$/, '/>'))
+        .replace(
+            /<img\b[^>]*>/gi,
+            tag => tag.replace(/\s*\/?>$/, '/>')
+        )
         .replace(/&nbsp;/g, '&#160;');
 
 }

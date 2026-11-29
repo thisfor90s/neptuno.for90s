@@ -16,6 +16,38 @@
         if (!r.success) throw Error('Publication request unavailable');
         return r.data;
     }
+
+        // =================================================
+    // NORMALIZE PUBLICATION TEXT SPACES
+    // =================================================
+
+    function normalizeTextSpaces(root) {
+
+        const walker = document.createTreeWalker(
+            root,
+            NodeFilter.SHOW_TEXT
+        );
+
+        let node;
+
+        while ((node = walker.nextNode())) {
+
+            const parent = node.parentElement;
+
+            // Preserve whitespace in code blocks.
+            if (parent && parent.closest('pre, code')) {
+                continue;
+            }
+
+            node.nodeValue = node.nodeValue.replace(
+                /(?<!\u00A0)\u00A0(?!\u00A0)/g,
+                ' '
+            );
+
+        }
+
+    }
+
     function render(a) {
         settings = a.settings;
 
@@ -37,7 +69,19 @@
         const fragment = DOMPurify.sanitize(a.content_html, { RETURN_DOM_FRAGMENT: true, ALLOW_DATA_ATTR: false, ALLOWED_TAGS: ['p', 'div', 'span', 'br', 'hr', 'strong', 'b', 'em', 'i', 'u', 's', 'strike', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'ul', 'ol', 'li', 'blockquote', 'pre', 'code', 'a', 'img'], ALLOWED_ATTR: ['class', 'style', 'href', 'data-list', 'src', 'alt', 'width', 'loading', 'referrerpolicy'] });
         fragment.querySelectorAll('img').forEach(img => { const src = img.getAttribute('src') || ''; if (!/^https:\/\/thisfor90s\.github\.io\/cdn_images_for90s\/[A-Za-z0-9_./%-]+$/.test(src) || /(?:\.\.|%)/.test(src)) { img.remove(); return; } img.referrerPolicy = 'no-referrer'; img.loading = 'lazy'; });
         fragment.querySelectorAll('a').forEach(a => { a.target = '_blank'; a.rel = 'noopener noreferrer'; });
-        $('content').replaceChildren(fragment);$('status').classList.remove('is-loading');$('status').setAttribute('aria-busy', 'false');$('status').hidden = true;$('publication').hidden = false;
+                // Normalize publication text before rendering.
+
+        normalizeTextSpaces(fragment);
+
+        $('content').replaceChildren(fragment);
+
+        // Complete the loading state.
+
+        $('status').classList.remove('is-loading');
+        $('status').setAttribute('aria-busy', 'false');
+        $('status').hidden = true;
+
+        $('publication').hidden = false;
         $('comments').hidden = !(settings.show_comments || settings.allow_comments); $('comment-form').hidden = !settings.allow_comments;
     }
     async function comments(reset = false) {

@@ -38,7 +38,9 @@ h1 {
     font-size: clamp(26px, 5vw, 40px);
     line-height: 1.2;
     margin: 32px 0 12px;
-    overflow-wrap: anywhere
+    overflow-wrap: break-word;
+    word-break: normal;
+    hyphens: none;
 }
 
 /* COACH - DEFAULT PUBLIC TITLE COLOR */
@@ -56,9 +58,17 @@ h1 {
     margin-bottom: 28px
 }
 
+/* COACH - NATURAL WORD WRAPPING */
+
 #content {
-    overflow-wrap: anywhere;
-    white-space: pre-wrap
+    white-space: pre-wrap;
+}
+
+#content,
+#content * {
+    overflow-wrap: break-word !important;
+    word-break: normal !important;
+    hyphens: none !important;
 }
 
 #content p,
