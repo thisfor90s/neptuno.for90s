@@ -55,11 +55,16 @@
 
         title.textContent = a.title;
 
-        title.style.color =
+        const accentColor =
             typeof settings.title_color === 'string' &&
             /^#[0-9a-fA-F]{6}$/.test(settings.title_color)
                 ? settings.title_color
                 : '#6D28D9';
+
+        document.documentElement.style.setProperty(
+            '--coach-reader-accent',
+            accentColor
+        );
         $('brand').hidden = settings.show_brand !== true;
         const meta = $('metadata'); meta.replaceChildren();
         const add = (flag, value, label) => { if (settings[flag] === true && value != null) { const span = document.createElement('span'); span.textContent = label(value); meta.append(span); } };

@@ -1,3 +1,11 @@
+/* =====================================================
+   COACH - PUBLICATION ACCENT COLOR
+   ===================================================== */
+
+:root {
+    --coach-reader-accent: #6D28D9;
+}
+
 * {
     box-sizing: border-box
 }
@@ -22,7 +30,7 @@ main {
 }
 
 header {
-    color: #6d28d9;
+    color: var(--coach-reader-accent);
     font-weight: 700;
     border-bottom: 1px solid #e9e3f2;
     padding-bottom: 16px
@@ -46,9 +54,8 @@ h1 {
 /* COACH - DEFAULT PUBLIC TITLE COLOR */
 
 #publication > #title {
-    color: #6d28d9;
+    color: var(--coach-reader-accent);
 }
-
 #metadata {
     color: #71677f;
     font-size: 13px;

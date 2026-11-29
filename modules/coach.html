@@ -9,6 +9,38 @@
                 Personal writing space
             </p>
         </div>
+        <!-- NOTIFICATION CENTER -->
+
+        <div class="flex items-center gap-2 ml-auto">
+
+            <button
+                type="button"
+                @click="csToggleNotifications()"
+                :aria-expanded="csNotificationsOpen"
+                :aria-label="'Notifications: ' + csUnreadTotal"
+                title="Notifications"
+                :class="{
+                    'coach-notification-pulse': csUnreadTotal > 0
+                }"
+                class="coach-notification-button">
+
+                <span class="material-symbols-outlined">
+                    {{ csUnreadTotal > 0
+                        ? 'notifications_active'
+                        : 'notifications' }}
+                </span>
+
+                <span
+                    v-if="csUnreadTotal > 0"
+                    class="coach-notification-count">
+
+                    {{ csUnreadTotal > 99 ? '99+' : csUnreadTotal }}
+
+                </span>
+
+            </button>
+
+        </div>
         <button type="button" @click="coachNew()" :disabled="coachBusy ||
                 coachLoading ||
                 !!coachForm ||
@@ -23,6 +55,146 @@
             New
         </button>
     </header>
+    <!-- COACH NOTIFICATION PANEL -->
+
+    <section
+        v-if="csNotificationsOpen"
+        class="bg-white border border-violet-200
+               rounded-xl p-3 space-y-3 shadow-sm">
+
+        <header class="flex items-center justify-between gap-2">
+
+            <div>
+
+                <h3 class="text-sm font-bold text-violet-800">
+                    Notifications
+                </h3>
+
+                <p class="text-[11px] text-slate-500">
+                    {{ csUnreadTotal }} unread comments
+                </p>
+
+            </div>
+
+            <button
+                type="button"
+                @click="csRefreshNotifications()"
+                :disabled="csNotificationsLoading"
+                title="Refresh notifications"
+                aria-label="Refresh notifications"
+                class="coach-action text-violet-700">
+
+                <span
+                    class="material-symbols-outlined"
+                    :class="{
+                        'animate-spin': csNotificationsLoading
+                    }">
+                    refresh
+                </span>
+
+            </button>
+
+        </header>
+
+        <p
+            v-if="csNotificationsError"
+            role="alert"
+            class="text-xs text-red-500">
+
+            {{ csNotificationsError }}
+
+        </p>
+
+        <p
+            v-if="csNotificationsLoading"
+            role="status"
+            class="text-xs text-slate-400">
+
+            Loading notifications...
+
+        </p>
+
+        <div
+            v-if="!csNotificationsLoading &&
+                  !csNotificationsError &&
+                  !csNotifications.length"
+            class="py-5 text-center text-slate-400">
+
+            <span class="material-symbols-outlined text-2xl">
+                notifications_none
+            </span>
+
+            <p class="text-xs mt-1">
+                You're all caught up
+            </p>
+
+        </div>
+
+        <div
+            v-if="csNotifications.length"
+            class="max-h-72 overflow-y-auto space-y-1">
+
+            <button
+                v-for="item in csNotifications"
+                :key="item.article_id"
+                type="button"
+                @click="csOpenNotification(item)"
+                :disabled="coachBusy ||
+                           !!coachForm ||
+                           !!coachPending"
+                class="w-full flex items-center gap-3
+                       text-left p-3 rounded-lg
+                       hover:bg-violet-50
+                       disabled:opacity-40">
+
+                <span
+                    class="material-symbols-outlined
+                           text-violet-700 bg-violet-50
+                           rounded-full p-2">
+
+                    chat_bubble_outline
+
+                </span>
+
+                <div class="flex-1 min-w-0">
+
+                    <p class="text-sm font-semibold
+                              text-slate-700 break-words">
+
+                        {{ item.title }}
+
+                    </p>
+
+                    <p class="text-xs text-violet-600">
+
+                        {{ item.unread_count }}
+                        {{ item.unread_count === 1
+                            ? 'unread comment'
+                            : 'unread comments' }}
+
+                    </p>
+
+                    <p class="text-[10px] text-slate-400">
+
+                        {{ csDate(item.last_comment_at) }}
+
+                    </p>
+
+                </div>
+
+                <span
+                    class="material-symbols-outlined
+                           text-violet-500">
+
+                    chevron_right
+
+                </span>
+
+            </button>
+
+        </div>
+
+    </section>
     <!-- ERROR / SUCCESS -->
     <div v-if="coachError" role="alert" class="bg-red-50 border border-red-100
             text-red-700 rounded-lg p-3 text-sm">
@@ -289,6 +461,39 @@
                         </div>
                     </div>
                 </button>
+                <!-- UNREAD COMMENTS INDICATOR -->
+
+                <button
+                    v-if="csUnreadCount(row.idx) > 0 &&
+                          coachExpandedId !== row.idx"
+                    type="button"
+                    @click.stop="csOpenNotification({
+                        article_id: row.idx,
+                        title: row.title
+                    })"
+                    :disabled="coachBusy ||
+                               !!coachForm ||
+                               !!coachPending"
+                    :title="csUnreadCount(row.idx) + ' unread comments'"
+                    :aria-label="csUnreadCount(row.idx) + ' unread comments'"
+                    class="coach-action
+                           coach-notification-button
+                           coach-notification-pulse
+                           shrink-0">
+
+                    <span class="material-symbols-outlined">
+                        info
+                    </span>
+
+                    <span class="coach-notification-count">
+
+                        {{ csUnreadCount(row.idx) > 99
+                            ? '99+'
+                            : csUnreadCount(row.idx) }}
+
+                    </span>
+
+                </button>
                 <button type="button" @click="coachOpenReading(row)" :disabled="coachBusy" title="Reading mode"
                     aria-label="Open reading mode" class="coach-action text-violet-700 shrink-0">
                     <span class="material-symbols-outlined">fullscreen</span>
@@ -305,12 +510,10 @@
             </div>
             <!-- EXPANDED ARTICLE -->
             <div v-if="coachExpandedId === row.idx" class="border-t border-violet-100">
-                <!-- RICH CONTENT -->
-                <div class="p-3 md:p-4">
-                    <div class="ql-editor coach-reading-content" v-html="coachRenderHtml(row.content_html)"></div>
-                </div>
-                <!-- ARTICLE FOOTER -->
-                <footer class="border-t border-slate-100
+
+                <!-- ARTICLE ACTION BAR -->
+                <footer class="border-b border-violet-100
+                        bg-violet-50/30
                         px-3 py-2 flex flex-wrap
                         items-center justify-between gap-2">
                     <div class="text-[11px] text-slate-400">
@@ -357,7 +560,43 @@
                             </span>
                         </button>
                         <button type="button" @click="csOpen(row,'share')" :disabled="coachBusy || !!coachForm || !!coachPending" title="Share publication" aria-label="Share publication" class="coach-action text-violet-700"><span class="material-symbols-outlined">share</span></button>
-                        <button type="button" @click="csOpen(row,'insights')" :disabled="coachBusy || !!coachForm || !!coachPending" title="Publication insights" aria-label="Publication insights" class="coach-action text-violet-700"><span class="material-symbols-outlined">info</span></button>
+                        <!-- PUBLICATION INSIGHTS -->
+
+                        <button
+                            type="button"
+                            @click="csOpen(row, 'insights')"
+                            :disabled="coachBusy ||
+                                       !!coachForm ||
+                                       !!coachPending"
+                            :title="csUnreadCount(row.idx) > 0
+                                ? csUnreadCount(row.idx) + ' unread comments'
+                                : 'Publication insights'"
+                            :aria-label="csUnreadCount(row.idx) > 0
+                                ? csUnreadCount(row.idx) + ' unread comments'
+                                : 'Publication insights'"
+                            :class="{
+                                'coach-notification-pulse':
+                                    csUnreadCount(row.idx) > 0
+                            }"
+                            class="coach-action
+                                   coach-notification-button
+                                   text-violet-700">
+
+                            <span class="material-symbols-outlined">
+                                info
+                            </span>
+
+                            <span
+                                v-if="csUnreadCount(row.idx) > 0"
+                                class="coach-notification-count">
+
+                                {{ csUnreadCount(row.idx) > 99
+                                    ? '99+'
+                                    : csUnreadCount(row.idx) }}
+
+                            </span>
+
+                        </button>
                         <!-- SOFT DELETE -->
                         <button type="button" @click="coachDelete(row)" :disabled="coachBusy ||
                                 !!coachForm ||
@@ -369,6 +608,10 @@
                         </button>
                     </div>
                 </footer>
+                <!-- RICH CONTENT -->
+                <div class="p-3 md:p-4">
+                    <div class="ql-editor coach-reading-content" v-html="coachRenderHtml(row.content_html)"></div>
+                </div>
             </div>
         </article>
     </div>
@@ -587,7 +830,242 @@
             <nav class="flex gap-3 text-violet-700"><button v-for="t in ['metrics','visits','comments']" :key="t" type="button" @click="csSelectTab(t)" :class="{'font-bold underline':csTab===t}">{{ t }}</button></nav>
             <div v-if="csTab==='metrics' && csMetrics" class="grid grid-cols-2 sm:grid-cols-3 gap-2"><div v-for="(v,k) in {'Total views':csMetrics.access_count,'Unique visitors':csMetrics.unique_count,'Estimated read':csMetrics.estimated_minutes===null?'—':csMetrics.estimated_minutes+' min','Average reading':csDuration(csMetrics.average_reading_seconds),'Approved comments':csMetrics.approved_comments,'Pending comments':csMetrics.pending_comments,'Last visit':csDate(csMetrics.last_access_at)}" :key="k" class="border rounded p-3"><p class="text-xs text-slate-500">{{ k }}</p><strong class="text-violet-800">{{ v }}</strong></div></div>
             <div v-if="csTab==='visits'" class="overflow-x-auto"><table class="w-full text-xs text-left"><thead><tr><th>Date &amp; time</th><th>Visitor</th><th>Session</th><th>Duration</th></tr></thead><tbody><tr v-for="v in csVisits" :key="v.idx" class="border-t"><td class="py-2">{{ csDate(v.started_at) }}</td><td :title="v.visitor_hash">{{ v.visitor_hash.slice(0,10) }}</td><td :title="v.session_hash">{{ v.session_hash.slice(0,10) }}</td><td>{{ csDuration(v.reading_seconds) }}</td></tr></tbody></table><p v-if="!csVisits.length">No visits</p><div class="flex justify-between"><button type="button" :disabled="!csVisitOffset" @click="csSelectTab('visits',Math.max(0,csVisitOffset-20))">Previous</button><span>{{ csVisitTotal }} records</span><button type="button" :disabled="csVisitOffset+20>=csVisitTotal" @click="csSelectTab('visits',csVisitOffset+20)">Next</button></div></div>
-            <div v-if="csTab==='comments'" class="space-y-2"><article v-for="c in csComments" :key="c.idx" class="border rounded p-3"><p class="text-xs">Anonymous · {{ csDate(c.created_at) }} · {{ c.status }}</p><p class="whitespace-pre-wrap break-words">{{ c.comment_text }}</p><div v-if="c.status!=='deleted'" class="flex gap-3 text-xs"><button type="button" @click="csModerate(c,'approved')">Approve</button><button type="button" @click="csModerate(c,'rejected')">Reject</button><button type="button" @click="csModerate(c,'deleted')" class="text-red-600">Delete</button></div></article><p v-if="!csComments.length">No comments</p><div class="flex justify-between"><button type="button" :disabled="!csCommentOffset" @click="csSelectTab('comments',Math.max(0,csCommentOffset-20))">Previous</button><span>{{ csCommentTotal }} records</span><button type="button" :disabled="csCommentOffset+20>=csCommentTotal" @click="csSelectTab('comments',csCommentOffset+20)">Next</button></div></div>
+            <!-- ADMINISTRATIVE COMMENTS -->
+
+            <div
+                v-if="csTab === 'comments'"
+                class="space-y-3">
+
+                <!-- COMMENTS TOOLBAR -->
+
+                <div class="flex flex-wrap items-center
+                            justify-between gap-2">
+
+                    <p class="text-xs text-violet-700 font-medium">
+
+                        {{ csUnreadCount(csArticle.idx) }}
+                        unread comments
+
+                    </p>
+
+                    <button
+                        v-if="csComments.some(c =>
+                            c.admin_read === false &&
+                            c.status !== 'deleted'
+                        )"
+                        type="button"
+                        @click="csMarkVisibleCommentsRead()"
+                        class="inline-flex items-center gap-1
+                               text-xs text-violet-700
+                               border border-violet-200
+                               rounded-lg px-3 py-2">
+
+                        <span
+                            class="material-symbols-outlined"
+                            style="font-size:16px">
+
+                            done_all
+
+                        </span>
+
+                        Mark page as read
+
+                    </button>
+
+                </div>
+
+                <!-- COMMENT CARDS -->
+
+                <article
+                    v-for="c in csComments"
+                    :key="c.idx"
+                    :class="{
+                        'bg-violet-50 border-violet-200':
+                            c.admin_read === false &&
+                            c.status !== 'deleted'
+                    }"
+                    class="border rounded-lg p-3 space-y-2">
+
+                    <div class="flex items-center
+                                justify-between gap-2">
+
+                        <div class="flex items-center gap-2">
+
+                            <span
+                                v-if="c.admin_read === false &&
+                                      c.status !== 'deleted'"
+                                class="w-2 h-2 rounded-full
+                                       bg-violet-600 shrink-0">
+                            </span>
+
+                            <span class="text-xs font-semibold">
+                                Anonymous
+                            </span>
+
+                        </div>
+
+                        <span class="text-[10px] text-slate-400">
+
+                            {{ csDate(c.created_at) }}
+
+                        </span>
+
+                    </div>
+
+                    <!-- MODERATION AND READ STATUS -->
+
+                    <div class="flex flex-wrap items-center gap-2">
+
+                        <span
+                            :class="{
+                                'bg-green-100 text-green-700':
+                                    c.status === 'approved',
+                                'bg-amber-100 text-amber-700':
+                                    c.status === 'pending',
+                                'bg-slate-100 text-slate-500':
+                                    c.status === 'rejected' ||
+                                    c.status === 'deleted'
+                            }"
+                            class="text-[10px] rounded-full
+                                   px-2 py-1">
+
+                            {{ c.status }}
+
+                        </span>
+
+                        <span
+                            v-if="c.admin_read === false &&
+                                  c.status !== 'deleted'"
+                            class="text-[10px] text-violet-700
+                                   font-semibold">
+
+                            Unread
+
+                        </span>
+
+                    </div>
+
+                    <!-- COMMENT TEXT -->
+
+                    <p class="whitespace-pre-wrap break-words">
+
+                        {{ c.comment_text }}
+
+                    </p>
+
+                    <!-- COMMENT ACTIONS -->
+
+                    <div
+                        v-if="c.status !== 'deleted'"
+                        class="flex flex-wrap items-center
+                               justify-between gap-3
+                               border-t border-slate-100 pt-2">
+
+                        <div class="flex items-center gap-3 text-xs">
+
+                            <button
+                                type="button"
+                                @click="csModerate(c, 'approved')"
+                                class="text-green-700">
+
+                                Approve
+
+                            </button>
+
+                            <button
+                                type="button"
+                                @click="csModerate(c, 'rejected')"
+                                class="text-slate-500">
+
+                                Reject
+
+                            </button>
+
+                            <button
+                                type="button"
+                                @click="csModerate(c, 'deleted')"
+                                class="text-red-600">
+
+                                Delete
+
+                            </button>
+
+                        </div>
+
+                        <button
+                            type="button"
+                            @click="csSetCommentRead(
+                                c,
+                                c.admin_read === false
+                            )"
+                            class="inline-flex items-center gap-1
+                                   text-xs text-violet-700">
+
+                            <span
+                                class="material-symbols-outlined"
+                                style="font-size:16px">
+
+                                {{ c.admin_read === false
+                                    ? 'done_all'
+                                    : 'mark_email_unread' }}
+
+                            </span>
+
+                            {{ c.admin_read === false
+                                ? 'Mark as read'
+                                : 'Mark unread' }}
+
+                        </button>
+
+                    </div>
+
+                </article>
+
+                <p
+                    v-if="!csComments.length && !csBusy"
+                    class="text-xs text-slate-400
+                           text-center py-4">
+
+                    No comments
+
+                </p>
+
+                <!-- PAGINATION -->
+
+                <div class="flex justify-between
+                            items-center text-xs">
+
+                    <button
+                        type="button"
+                        :disabled="!csCommentOffset"
+                        @click="csSelectTab(
+                            'comments',
+                            Math.max(0, csCommentOffset - 20)
+                        )">
+
+                        Previous
+
+                    </button>
+
+                    <span>
+                        {{ csCommentTotal }} records
+                    </span>
+
+                    <button
+                        type="button"
+                        :disabled="csCommentOffset + 20 >= csCommentTotal"
+                        @click="csSelectTab(
+                            'comments',
+                            csCommentOffset + 20
+                        )">
+
+                        Next
+
+                    </button>
+
+                </div>
+
+            </div>
           </template>
         </fieldset>
       </section>

@@ -18,6 +18,7 @@
       );
 
       reader.search = window.location.search;
+      reader.hash = window.location.hash;
 
       window.location.replace(reader.href);
     })();
@@ -632,6 +633,73 @@
 
     .coach-module .coach-editor-host .ql-editor img {
         cursor: pointer;
+    }
+
+    /* =====================================================
+       COACH - NOTIFICATION CENTER
+       ===================================================== */
+
+    .coach-module .coach-notification-button {
+        position: relative;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 34px;
+        height: 34px;
+        flex-shrink: 0;
+        border-radius: 10px;
+        color: #6d28d9;
+        transition: background-color .2s ease;
+    }
+
+    .coach-module .coach-notification-button:hover {
+        background-color: #ede9fe;
+    }
+
+    .coach-module .coach-notification-count {
+        position: absolute;
+        top: -4px;
+        right: -4px;
+        min-width: 17px;
+        height: 17px;
+        padding: 0 4px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        border-radius: 999px;
+        background: #7c3aed;
+        color: #ffffff;
+        font-size: 10px;
+        font-weight: 700;
+        line-height: 1;
+        pointer-events: none;
+    }
+
+    .coach-module .coach-notification-pulse {
+        background-color: #ede9fe;
+        color: #6d28d9;
+        animation: coachNotificationPulse 2s ease-in-out infinite;
+    }
+
+    @keyframes coachNotificationPulse {
+
+        0%,
+        100% {
+            box-shadow: 0 0 0 0 rgba(124, 58, 237, .30);
+        }
+
+        50% {
+            box-shadow: 0 0 0 6px rgba(124, 58, 237, .06);
+        }
+
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+
+        .coach-module .coach-notification-pulse {
+            animation: none;
+        }
+
     }
 
   </style>
