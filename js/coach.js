@@ -1426,7 +1426,7 @@ const CoachMixin = {
                 if (html.length > COACH_HTML_LIMIT) {
 
                     this.coachError =
-                        'Article exceeds the 40,000 character HTML limit.';
+                        `Article exceeds the ${COACH_HTML_LIMIT.toLocaleString('en-US')} character HTML limit.`;
 
                     return;
 

@@ -17,7 +17,7 @@ const COACH_BACKEND_DEBUG = true;
 const COACH_SESSION_SECONDS = 21600;
 
 const COACH_MAX_TITLE_LENGTH = 250;
-const COACH_MAX_HTML_LENGTH = 40000;
+const COACH_MAX_HTML_LENGTH = 46000;
 const COACH_MAX_TEXT_LENGTH = 40000;
 
 // Exact HTTPS CDN hostnames. Configure before enabling images.
