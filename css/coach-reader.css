@@ -188,8 +188,80 @@ form {
     margin-top: 20px
 }
 
-@media(max-width:600px) {
-    main {
-        padding: 22px 18px 40px
+/* =====================================================
+   COACH - MOBILE READING EXPERIENCE
+   ===================================================== */
+
+@media (max-width: 600px) {
+
+    body {
+        font-size: 13px;
+        line-height: 1.5;
     }
+
+    main {
+        padding: 16px 16px 32px;
+    }
+
+    header {
+        font-size: 12px;
+        padding-bottom: 10px;
+    }
+
+    #publication > #title {
+        font-size: 20px;
+        line-height: 1.25;
+        margin: 20px 0 10px;
+    }
+
+    #metadata {
+        font-size: 11px;
+        gap: 5px 12px;
+        margin-bottom: 18px;
+    }
+
+    #content {
+        font-size: 13px;
+        line-height: 1.5;
+    }
+
+    #content p,
+    #content div {
+        min-height: 1.5em;
+    }
+
+    #content .ql-align-justify,
+    #content [style*="text-align: justify"],
+    #content [style*="text-align:justify"] {
+        text-align: left !important;
+    }
+
+    #content h1 {
+        font-size: 20px;
+        line-height: 1.25;
+    }
+
+    #content h2 {
+        font-size: 18px;
+        line-height: 1.3;
+    }
+
+    #content h3 {
+        font-size: 16px;
+        line-height: 1.3;
+    }
+
+    #content .ql-size-large {
+        font-size: 1.2em;
+    }
+
+    #content .ql-size-huge {
+        font-size: 1.4em;
+    }
+
+    #comments {
+        margin-top: 24px;
+        padding-top: 14px;
+    }
+
 }
