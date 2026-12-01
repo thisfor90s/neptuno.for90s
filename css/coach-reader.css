@@ -230,12 +230,6 @@ form {
         min-height: 1.5em;
     }
 
-    #content .ql-align-justify,
-    #content [style*="text-align: justify"],
-    #content [style*="text-align:justify"] {
-        text-align: left !important;
-    }
-
     #content h1 {
         font-size: 20px;
         line-height: 1.25;
