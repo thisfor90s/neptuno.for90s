@@ -4,6 +4,9 @@
     const $ = id => document.getElementById(id);
     const params = new URLSearchParams(location.search);
     const name = params.get('name'), note = params.get('note');
+
+    // COACH - ADMIN PREVIEW MODE
+    const adminPreview = params.has('admin');
     const allowed = new Set(['getCoachSharedArticle', 'registerCoachVisit', 'updateCoachReadingTime', 'getCoachPublicComments', 'submitCoachComment']);
     const uuid = () => crypto.randomUUID();
     function identity(storage, key) {
@@ -11,10 +14,32 @@
     }
     let ids, settings, offset = 0, pending = null, seconds = 0, sent = 0, registered = false, sending = false, lastActivity = performance.now(), lastTick = lastActivity, timer;
     async function call(action, payload = {}) {
-        if (!allowed.has(action)) throw Error('Unsupported request');
-        const r = await apiPost(action, { ...payload, name, note });
-        if (!r.success) throw Error('Publication request unavailable');
+
+        if (!allowed.has(action)) {
+            throw Error('Unsupported request');
+        }
+
+        // Admin preview must remain read-only.
+        if (
+            adminPreview &&
+            action !== 'getCoachSharedArticle' &&
+            action !== 'getCoachPublicComments'
+        ) {
+            throw Error('Write request disabled in admin preview');
+        }
+
+        const r = await apiPost(action, {
+            ...payload,
+            name,
+            note
+        });
+
+        if (!r.success) {
+            throw Error('Publication request unavailable');
+        }
+
         return r.data;
+
     }
 
         // =================================================
@@ -87,7 +112,33 @@
         $('status').hidden = true;
 
         $('publication').hidden = false;
-        $('comments').hidden = !(settings.show_comments || settings.allow_comments); $('comment-form').hidden = !settings.allow_comments;
+
+        // COACH - ADMIN PREVIEW INDICATOR
+        if (adminPreview) {
+
+            const indicator = document.createElement('span');
+
+            indicator.id = 'admin-preview-indicator';
+            indicator.textContent =
+                'Admin preview · Tracking disabled';
+
+            indicator.style.color =
+                'var(--coach-reader-accent, #6D28D9)';
+
+            indicator.style.fontWeight = '600';
+
+            meta.append(indicator);
+
+        }
+
+        // Preserve public comments in read-only preview.
+        $('comments').hidden = !(
+            settings.show_comments ||
+            (!adminPreview && settings.allow_comments)
+        );
+
+        $('comment-form').hidden =
+            adminPreview || !settings.allow_comments;
     }
     async function comments(reset = false) {
         if (!settings.show_comments) return;
@@ -100,14 +151,82 @@
     function tick() { const now = performance.now(); if (!document.hidden && document.hasFocus() && now - lastActivity < 60000) seconds = Math.min(14400, seconds + Math.min(1.5, (now - lastTick) / 1000)); lastTick = now; }
     async function start() {
         if (params.getAll('note').length !== 1 || params.getAll('name').length !== 1 || ! /^[A-Za-z0-9]{16}$/.test(note || '') || ! /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(name || '') || name.length > 120) throw Error('Invalid link');
-        const d = await call('getCoachSharedArticle'); render(d.article);
+        const d = await call('getCoachSharedArticle');
+
+        render(d.article);
+
+        // =================================================
+        // COACH - ADMIN PREVIEW WITHOUT ANALYTICS
+        // =================================================
+
+        if (adminPreview) {
+
+            console.info(
+                '[COACH READER] Admin preview - Tracking disabled'
+            );
+
+            try {
+
+                await comments(true);
+
+            } catch (_) {
+
+                $('comment-status').textContent =
+                    'Comments temporarily unavailable.';
+
+            }
+
+            return;
+
+        }
         ids = { visitor_id: identity('localStorage', 'neptuno_coach_visitor'), session_id: identity('sessionStorage', 'neptuno_coach_session'), visit_id: uuid() };
         try { const v = await call('registerCoachVisit', ids); registered = v.verified === true; if (registered) { lastTick = lastActivity = performance.now(); timer = setInterval(tick, 1000); setInterval(flush, 30000); if (settings.show_views || settings.show_unique) { const fresh = await call('getCoachSharedArticle'); render(fresh.article); } } } catch (_) { $('status').textContent = 'Reading statistics temporarily unavailable.'; $('status').hidden = false; }
         try { await comments(true); } catch (_) { $('comment-status').textContent = 'Comments temporarily unavailable.'; }
     }
-    for (const e of ['pointerdown', 'pointermove', 'keydown', 'scroll', 'touchstart']) window.addEventListener(e, () => { lastActivity = performance.now(); }, { passive: true });
-    document.addEventListener('visibilitychange', () => { lastTick = performance.now(); if (document.hidden) flush(); else lastActivity = lastTick; });
-    window.addEventListener('pagehide', () => { clearInterval(timer); flush(); });
+    // Register activity listeners only for regular readers.
+    if (!adminPreview) {
+
+        for (const e of [
+            'pointerdown',
+            'pointermove',
+            'keydown',
+            'scroll',
+            'touchstart'
+        ]) {
+
+            window.addEventListener(e, () => {
+
+                lastActivity = performance.now();
+
+            }, { passive: true });
+
+        }
+
+        document.addEventListener('visibilitychange', () => {
+
+            lastTick = performance.now();
+
+            if (document.hidden) {
+
+                flush();
+
+            } else {
+
+                lastActivity = lastTick;
+
+            }
+
+        });
+
+        window.addEventListener('pagehide', () => {
+
+            clearInterval(timer);
+
+            flush();
+
+        });
+
+    }
     $('more').onclick = async () => { $('more').disabled = true; try { await comments(); } catch (_) { $('comment-status').textContent = 'Could not load comments.'; } finally { $('more').disabled = false; } };
     $('comment-form').onsubmit = async e => { e.preventDefault(); if (!ids || !settings.allow_comments) return; const button = e.currentTarget.querySelector('button'); if (button.disabled) return; const text = $('comment').value.trim(); if (!text || text.length > 1000) return; if (!pending || pending.comment_text !== text) pending = { comment_id: uuid(), comment_text: text }; button.disabled = true; try { const d = await call('submitCoachComment', { ...pending, visitor_id: ids.visitor_id }); if (!d.verified) throw Error(); pending = null; $('comment').value = ''; $('comment-status').textContent = d.status === 'pending' ? 'Submitted for approval.' : 'Comment submitted.'; try { await comments(true); } catch (_) { } } catch (_) { $('comment-status').textContent = 'Comment could not be confirmed. Please retry later.'; } finally { button.disabled = false; } };
 window.coachReaderStarted = true;
