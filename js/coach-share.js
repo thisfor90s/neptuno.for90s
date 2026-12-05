@@ -27,6 +27,10 @@ const CoachShareMixin = {
             csGeneration: 0,
             csPendingToken: '',
 
+            // ARTICLE ENGAGEMENT SUMMARY
+
+            csPublicationSummary: {},
+
             // NOTIFICATION CENTER
 
             csNotifications: [],
@@ -117,6 +121,8 @@ const CoachShareMixin = {
             this.csNotificationGeneration++;
 
             this.csStopNotificationTimer();
+
+            this.csPublicationSummary = {};
 
             this.csNotifications = [];
             this.csUnreadTotal = 0;
@@ -227,6 +233,49 @@ const CoachShareMixin = {
                 this.csNotifications = data.articles;
                 this.csUnreadTotal = data.total_unread;
 
+                // COACH - ARTICLE ENGAGEMENT SUMMARY
+
+                if (Array.isArray(data.publications)) {
+
+                    const summary = {};
+
+                    data.publications.forEach(item => {
+
+                        if (
+                            !item ||
+                            typeof item.article_id !== 'string' ||
+                            !Number.isSafeInteger(item.access_count) ||
+                            item.access_count < 0 ||
+                            typeof item.last_access_at !== 'string'
+                        ) {
+                            return;
+                        }
+
+                        summary[item.article_id] = {
+
+                            access_count:
+                                item.access_count,
+
+                            last_access_at:
+                                item.access_count > 0 &&
+                                Number.isFinite(
+                                    Date.parse(item.last_access_at)
+                                )
+                                    ? item.last_access_at
+                                    : ''
+
+                        };
+
+                    });
+
+                    this.csPublicationSummary = summary;
+
+                } else {
+
+                    this.csPublicationSummary = {};
+
+                }
+
             } catch (error) {
 
                 if (
@@ -256,6 +305,42 @@ const CoachShareMixin = {
                 }
 
             }
+
+        },
+
+        // =============================================
+        // ARTICLE ENGAGEMENT SUMMARY
+        // =============================================
+
+        csArticlePublication(articleId) {
+
+            return this.csPublicationSummary[
+                String(articleId)
+            ] || null;
+
+        },
+
+        csArticleLastVisit(value) {
+
+            if (!value) return '';
+
+            const date = new Date(value);
+
+            if (!Number.isFinite(date.getTime())) {
+                return '';
+            }
+
+            return date.toLocaleString('es-CO', {
+
+                day: '2-digit',
+                month: 'short',
+                year: 'numeric',
+                hour: '2-digit',
+                minute: '2-digit',
+                hour12: false,
+                timeZone: 'America/Bogota'
+
+            });
 
         },
 
@@ -318,6 +403,7 @@ const CoachShareMixin = {
             }
 
         },
+
         csDefaults() {
             return {
                 show_brand: true,
@@ -332,9 +418,54 @@ const CoachShareMixin = {
                 title_color: '#6D28D9'
             };
         },
-        csClose() { this.csGeneration++; this.csPanel = null; this.csArticle = null; this.csActive = null; this.csHistory = []; this.csSettings = {}; this.csLink = ''; this.csPendingToken = ''; this.csBusy = false; this.csError = ''; this.csNotice = ''; this.csMetrics = null; this.csVisits = []; this.csComments = []; },
-        async csRun(fn) { if (this.csBusy || !this.csArticle || !this.coachSessionAlive()) return; const g = this.csGeneration; this.csBusy = true; this.csError = ''; this.csNotice = ''; try { await fn(g); } catch (e) { if (g === this.csGeneration) this.csError = e.message || 'Request failed'; } finally { if (g === this.csGeneration) this.csBusy = false; } },
-        csCall(action, p = {}) { return this.coachCall(action, { ...p, article_id: this.csArticle.idx }); },
+
+        csClose() {
+
+            this.csGeneration++;
+            this.csPanel = null;
+            this.csArticle = null;
+            this.csActive = null;
+            this.csHistory = [];
+            this.csSettings = {};
+            this.csLink = '';
+            this.csPendingToken = '';
+            this.csBusy = false;
+            this.csError = '';
+            this.csNotice = '';
+            this.csMetrics = null;
+            this.csVisits = [];
+            this.csComments = [];
+
+        },
+
+        async csRun(fn) {
+
+            if (this.csBusy || !this.csArticle || !this.coachSessionAlive()) return;
+
+            const g = this.csGeneration;
+            this.csBusy = true;
+            this.csError = '';
+            this.csNotice = '';
+
+            try {
+                await fn(g);
+            } catch (e) {
+                if (g === this.csGeneration) this.csError = e.message || 'Request failed';
+            } finally {
+                if (g === this.csGeneration) this.csBusy = false;
+            }
+
+        },
+
+        csCall(action, p = {}) {
+
+            return this.coachCall(action, {
+                ...p,
+                article_id: this.csArticle.idx
+            });
+
+        },
+
         csApply(s) {
 
             this.csActive = s;
@@ -364,6 +495,7 @@ const CoachShareMixin = {
 
             this.csExpiry = s ? 'keep' : '0';
         },
+
         async csOpen(row, panel) {
 
             if (
@@ -412,6 +544,7 @@ const CoachShareMixin = {
             });
 
         },
+
         csLinkWithColor(link) {
 
             if (!link) return '';
@@ -429,6 +562,7 @@ const CoachShareMixin = {
             return url.href;
 
         },
+
         csBuildLink(title, token) {
 
             const slug = String(title)
@@ -449,8 +583,24 @@ const CoachShareMixin = {
             return url.href;
 
         },
-        csToken() { const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789'; let s = ''; while (s.length < 16) { const b = crypto.getRandomValues(new Uint8Array(32)); for (const n of b) { if (n < 248 && s.length < 16) s += alphabet[n % 62]; } } return s; },
-                async csGenerate() {
+
+        csToken() {
+
+            const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+            let s = '';
+
+            while (s.length < 16) {
+                const b = crypto.getRandomValues(new Uint8Array(32));
+                for (const n of b) {
+                    if (n < 248 && s.length < 16) s += alphabet[n % 62];
+                }
+            }
+
+            return s;
+
+        },
+
+        async csGenerate() {
 
             if (
                 !/^#[0-9a-fA-F]{6}$/.test(
@@ -538,11 +688,14 @@ const CoachShareMixin = {
                 this.csNotice =
                     'Link generated and saved successfully.';
 
+                await this.csRefreshNotifications(true);
+
             });
 
         },
+
         async csSaveSettings() {
-                        if (
+            if (
                 !/^#[0-9a-fA-F]{6}$/.test(
                     this.csSettings.title_color || ''
                 )
@@ -550,15 +703,72 @@ const CoachShareMixin = {
                 this.csError = 'Invalid title color';
                 return;
             }
-            await this.csRun(async g => { const p = { share_id: this.csActive.idx, expected_updated_at: this.csActive.updated_at, settings: { ...this.csSettings } }; if (this.csExpiry !== 'keep') p.expiration_days = Number(this.csExpiry); const d = await this.csCall('updateCoachShareSettings', p); if (g !== this.csGeneration) return; if (!d.verified) throw Error('Update not confirmed'); this.csApply(d.share);
+            await this.csRun(async g => {
 
-this.csLink = this.csLinkWithColor(
-    this.csLink
-);
+                const p = {
+                    share_id: this.csActive.idx,
+                    expected_updated_at: this.csActive.updated_at,
+                    settings: { ...this.csSettings }
+                };
 
-this.csNotice = 'Settings saved'; }); },
-        async csRevoke() { if (!confirm('Revoke this link?')) return; await this.csRun(async g => { const d = await this.csCall('revokeCoachShare', { share_id: this.csActive.idx }); if (g !== this.csGeneration) return; if (!d.verified || !d.share.revoked) throw Error('Revocation not confirmed'); this.csLink = ''; this.csPendingToken = ''; this.csApply(null); this.csNotice = 'Link revoked'; }); },
-                async csCopy() {
+                if (this.csExpiry !== 'keep') p.expiration_days = Number(this.csExpiry);
+
+                const d = await this.csCall('updateCoachShareSettings', p);
+
+                if (g !== this.csGeneration) return;
+                if (!d.verified) throw Error('Update not confirmed');
+
+                this.csApply(d.share);
+
+                this.csLink = this.csLinkWithColor(
+                    this.csLink
+                );
+
+                this.csNotice = 'Settings saved';
+
+                await this.csRefreshNotifications(true);
+
+            });
+
+        },
+
+        async csRevoke() {
+
+            if (!confirm('Revoke this link?')) return;
+
+            await this.csRun(async g => {
+
+                const d = await this.csCall(
+                    'revokeCoachShare',
+                    {
+                        share_id: this.csActive.idx
+                    }
+                );
+
+                if (g !== this.csGeneration) return;
+
+                if (!d.verified || !d.share.revoked) {
+
+                    throw Error(
+                        'Revocation not confirmed'
+                    );
+
+                }
+
+                this.csLink = '';
+                this.csPendingToken = '';
+
+                this.csApply(null);
+
+                this.csNotice = 'Link revoked';
+
+                await this.csRefreshNotifications(true);
+
+            });
+
+        },
+
+        async csCopy() {
 
             if (
                 !this.coachSessionAlive() ||
@@ -600,8 +810,43 @@ this.csNotice = 'Settings saved'; }); },
             }
 
         },
-        async csLoadInsights(g) { const d = await this.csCall('getCoachShareInsights'); if (g === this.csGeneration) this.csMetrics = d; },
-        async csSelectTab(tab, offset = 0) { this.csTab = tab; await this.csRun(async g => { if (tab === 'metrics') return this.csLoadInsights(g); const d = await this.csCall(tab === 'visits' ? 'getCoachShareVisits' : 'getCoachShareComments', { offset, limit: 20 }); if (g !== this.csGeneration) return; if (tab === 'visits') { this.csVisits = d.items; this.csVisitTotal = d.total; this.csVisitOffset = offset; } else { this.csComments = d.items; this.csCommentTotal = d.total; this.csCommentOffset = offset; } }); },
+
+        async csLoadInsights(g) {
+
+            const d = await this.csCall('getCoachShareInsights');
+            if (g === this.csGeneration) this.csMetrics = d;
+
+        },
+
+        async csSelectTab(tab, offset = 0) {
+
+            this.csTab = tab;
+
+            await this.csRun(async g => {
+
+                if (tab === 'metrics') return this.csLoadInsights(g);
+
+                const d = await this.csCall(
+                    tab === 'visits' ? 'getCoachShareVisits' : 'getCoachShareComments',
+                    { offset, limit: 20 }
+                );
+
+                if (g !== this.csGeneration) return;
+
+                if (tab === 'visits') {
+                    this.csVisits = d.items;
+                    this.csVisitTotal = d.total;
+                    this.csVisitOffset = offset;
+                } else {
+                    this.csComments = d.items;
+                    this.csCommentTotal = d.total;
+                    this.csCommentOffset = offset;
+                }
+
+            });
+
+        },
+
         async csModerate(c, status) {
 
             if (
@@ -758,7 +1003,20 @@ this.csNotice = 'Settings saved'; }); },
             });
 
         },
-        csDate(v) { return v ? new Date(v).toLocaleString('es-CO', { timeZone: 'America/Bogota' }) : '—'; },
-        csDuration(v) { v = Number(v) || 0; return Math.floor(v / 60) + 'm ' + v % 60 + 's'; }
+
+        csDate(v) {
+
+            return v ? new Date(v).toLocaleString('es-CO', {
+                timeZone: 'America/Bogota'
+            }) : '—';
+
+        },
+
+        csDuration(v) {
+
+            v = Number(v) || 0;
+            return Math.floor(v / 60) + 'm ' + v % 60 + 's';
+
+        }
     }
 };

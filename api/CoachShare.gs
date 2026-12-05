@@ -3,7 +3,7 @@
 const CS_SCHEMAS = Object.freeze({
     Coach_Shares: 'idx article_id slug token_hash created_at expires_at revoked revoked_at last_access_at access_count unique_count reading_seconds reading_samples show_brand show_views show_unique show_reading_time show_comments allow_comments moderate_comments updated_at show_created_at show_updated_at title_color share_url'.split(' '),
     Coach_Visits: 'idx share_id visitor_hash session_hash started_at last_seen_at reading_seconds is_unique article_id'.split(' '),
-    Coach_Comments: 'idx share_id visitor_hash comment_text created_at updated_at status'.split(' ')
+    Coach_Comments: 'idx share_id visitor_hash comment_text created_at updated_at status admin_read admin_read_at'.split(' ')
 });
 const CS_SETTINGS = Object.freeze({
     show_brand: true,
@@ -18,7 +18,19 @@ const CS_SETTINGS = Object.freeze({
     title_color: '#6D28D9'
 });
 const CS_PUBLIC = ['getCoachSharedArticle', 'registerCoachVisit', 'updateCoachReadingTime', 'submitCoachComment', 'getCoachPublicComments'];
-const CS_PRIVATE = ['createCoachShare', 'updateCoachShareSettings', 'getCoachShareStatus', 'revokeCoachShare', 'getCoachShareInsights', 'getCoachShareVisits', 'getCoachShareComments', 'moderateCoachComment'];
+const CS_PRIVATE = [
+    'createCoachShare',
+    'updateCoachShareSettings',
+    'getCoachShareStatus',
+    'revokeCoachShare',
+    'getCoachShareInsights',
+    'getCoachShareVisits',
+    'getCoachShareComments',
+    'moderateCoachComment',
+    'setCoachCommentRead',
+    'markCoachCommentsRead',
+    'getCoachNotifications'
+];
 function csRequire_(ok, message) {
     if (!ok)
         throw new Error(message || 'Invalid share request');
@@ -92,6 +104,9 @@ function csRead_(name) {
             if (r[24] === undefined)
                 r[24] = '';
         }
+        if (name === 'Coach_Comments') {
+            csNormalizeCommentReadRow_(r);
+        }
         csRequire_(r.length === h.length, 'Invalid share row');
         const o = { _row: i + 2 };
         h.forEach((k, j) => o[k] = r[j]);
@@ -100,6 +115,20 @@ function csRead_(name) {
         ids.add(o.idx);
         return [o];
     });
+}
+function csNormalizeCommentReadRow_(r) {
+    csRequire_(r.length >= 7 && r.length <= 9, 'Invalid comment row');
+    if (r[7] === undefined || r[7] === '') {
+        csRequire_(!r[8], 'Invalid comment read state');
+        r[7] = true;
+    }
+    if (r[8] === undefined) {
+        r[8] = '';
+    }
+    csRequire_(typeof r[7] === 'boolean', 'Invalid comment read state');
+    csRequire_(typeof r[8] === 'string' && (r[8] === '' || Number.isFinite(Date.parse(r[8]))), 'Invalid comment read date');
+    csRequire_(r[7] || r[8] === '', 'Invalid comment read state');
+    return r;
 }
 function csCells_(name, o) {
     return { values: CS_SCHEMAS[name].map(k => {
@@ -305,7 +334,7 @@ function csComment_(p, s) {
     const recent = all.filter(c => c.share_id === s.idx && now - Date.parse(c.created_at) < 60000);
     csRequire_(recent.length < 20 && !recent.some(c => c.visitor_hash === visitor), 'Comment rate limit');
     const stamp = new Date(now).toISOString();
-    const c = { idx: id, share_id: s.idx, visitor_hash: visitor, comment_text: text, created_at: stamp, updated_at: stamp, status: s.moderate_comments ? 'pending' : 'approved' };
+    const c = { idx: id, share_id: s.idx, visitor_hash: visitor, comment_text: text, created_at: stamp, updated_at: stamp, status: s.moderate_comments ? 'pending' : 'approved', admin_read: false, admin_read_at: '' };
     csCommit_([{ name: 'Coach_Comments', row: c }]);
     return { verified: true, status: c.status };
 }
@@ -323,6 +352,43 @@ function csModerate_(p, shares) {
     const next = { ...c, status: p.status, updated_at: coachTimestamp_(c.updated_at) };
     csCommit_([{ name: 'Coach_Comments', row: next }]);
     return { verified: true, status: next.status, updated_at: next.updated_at };
+}
+// Administrative read state is independent of moderation.
+function csCommentReadNext_(c, read, stamp) {
+    csRequire_(c && c.status !== 'deleted', 'Comment unavailable');
+    csRequire_(typeof read === 'boolean');
+    if (c.admin_read === read) {
+        return c;
+    }
+    return { ...c, admin_read: read, admin_read_at: read ? stamp : '' };
+}
+function csSetCommentRead_(p, shares) {
+    const id = csId_(p.comment_id);
+    const c = csComments_(shares.map(s => s.idx)).find(x => x.idx === id);
+    const next = csCommentReadNext_(c, p.admin_read, csNow_());
+    if (next !== c) {
+        csCommit_([{ name: 'Coach_Comments', row: next }]);
+    }
+    return { verified: true, comment_id: id, admin_read: next.admin_read, admin_read_at: next.admin_read_at };
+}
+function csMarkCommentsRead_(p, shares) {
+    // Only explicitly supplied IDs are acknowledged; concurrent arrivals remain unread.
+    csRequire_(Array.isArray(p.comment_ids) && p.comment_ids.length >= 1 && p.comment_ids.length <= 100);
+    const ids = new Set(p.comment_ids.map(csId_));
+    const rows = csComments_(shares.map(s => s.idx));
+    const stamp = csNow_();
+    const changes = [];
+    ids.forEach(id => {
+        const c = rows.find(x => x.idx === id);
+        const next = csCommentReadNext_(c, true, stamp);
+        if (next !== c) {
+            changes.push({ name: 'Coach_Comments', row: next });
+        }
+    });
+    if (changes.length) {
+        csCommit_(changes);
+    }
+    return { verified: true, marked_count: changes.length };
 }
 // 06. Public reader. Hidden fields are omitted server-side.
 function csReader_(s, a) {
@@ -343,6 +409,250 @@ function csReader_(s, a) {
     }
     return { article: out };
 }
+
+// =====================================================
+// COACH - CENTRALIZED NOTIFICATION ENGINE
+// =====================================================
+
+function csBuildNotifications_(articles, shares, comments, owner) {
+
+    // Identify articles belonging to the authenticated owner.
+    // Archived articles remain eligible.
+
+    const articleMap = new Map();
+    const articleIds = new Set();
+
+    articles.forEach(row => {
+
+        csRequire_(
+            !articleIds.has(row[0]),
+            'Duplicate article'
+        );
+
+        articleIds.add(row[0]);
+
+        if (
+            row[8] !== 'h' ||
+            row[11] !== owner
+        ) {
+            return;
+        }
+
+        articleMap.set(row[0], {
+            article_id: row[0],
+            title: row[1]
+        });
+
+    });
+
+    // Associate all historical shares with owned articles.
+    // Expired and revoked shares remain eligible.
+
+    const shareMap = new Map();
+
+    shares.forEach(share => {
+
+        if (!articleMap.has(share.article_id)) {
+            return;
+        }
+
+        shareMap.set(
+            share.idx,
+            share.article_id
+        );
+
+    });
+
+    // Aggregate unread comments by article.
+
+    const notifications = new Map();
+
+    let totalUnread = 0;
+
+    comments.forEach(comment => {
+
+        if (
+            comment.admin_read !== false ||
+            comment.status === 'deleted'
+        ) {
+            return;
+        }
+
+        const articleId = shareMap.get(
+            comment.share_id
+        );
+
+        if (!articleId) {
+            return;
+        }
+
+        if (!notifications.has(articleId)) {
+
+            const article = articleMap.get(articleId);
+
+            notifications.set(articleId, {
+                article_id: article.article_id,
+                title: article.title,
+                unread_count: 0,
+                last_comment_at: ''
+            });
+
+        }
+
+        const item = notifications.get(articleId);
+
+        item.unread_count += 1;
+
+        totalUnread += 1;
+
+        if (
+            comment.created_at >
+            item.last_comment_at
+        ) {
+
+            item.last_comment_at =
+                comment.created_at;
+
+        }
+
+    });
+
+    // Most recent notifications first.
+
+    const items = Array.from(
+        notifications.values()
+    ).sort((a, b) => {
+
+        return b.last_comment_at.localeCompare(
+            a.last_comment_at
+        );
+
+    });
+
+    return {
+        total_unread: totalUnread,
+        articles_with_unread: items.length,
+        articles: items
+    };
+
+}
+
+// =====================================================
+// COACH - ARTICLE ENGAGEMENT SUMMARY
+// =====================================================
+
+function csBuildPublicationSummary_(
+    articles,
+    shares,
+    visits,
+    owner,
+    now = Date.now()
+) {
+
+    // Identify articles belonging to the authenticated owner.
+
+    const ownedIds = new Set(
+        articles
+            .filter(row =>
+                row[8] === 'h' &&
+                row[11] === owner
+            )
+            .map(row => row[0])
+    );
+
+    const publications = new Map();
+
+    // Include only articles with an active publication.
+
+    shares.forEach(share => {
+
+        if (
+            !ownedIds.has(share.article_id) ||
+            !csActive_(share, now)
+        ) {
+            return;
+        }
+
+        publications.set(share.article_id, {
+            article_id: share.article_id,
+            access_count: 0,
+            last_access_at: ''
+        });
+
+    });
+
+    // Aggregate historical visits across all publication links.
+
+    visits.forEach(visit => {
+
+        const item = publications.get(
+            visit.article_id
+        );
+
+        if (!item) return;
+
+        item.access_count++;
+
+        if (
+            visit.started_at >
+            item.last_access_at
+        ) {
+
+            item.last_access_at =
+                visit.started_at;
+
+        }
+
+    });
+
+    return Array.from(
+        publications.values()
+    );
+
+}
+
+
+// =====================================================
+// COACH - NOTIFICATION SERVICE
+// =====================================================
+
+function csNotifications_(owner) {
+
+    csRequire_(
+        typeof owner === 'string' &&
+        owner.trim() !== '',
+        'Authorization required'
+    );
+
+    const articles = coachReadRows_();
+
+    const shares = csShares_();
+
+    const comments = csRead_('Coach_Comments');
+
+    const visits = csRead_('Coach_Visits');
+
+    const notifications = csBuildNotifications_(
+        articles,
+        shares,
+        comments,
+        owner
+    );
+
+    const publications = csBuildPublicationSummary_(
+        articles,
+        shares,
+        visits,
+        owner
+    );
+
+    return {
+        ...notifications,
+        publications
+    };
+
+}
+
 // 07. Dispatcher. Same script lock as Coach mutations; no nested locks.
 function coachShareDispatch_(action, payload) {
     const pub = CS_PUBLIC.includes(action);
@@ -382,10 +692,19 @@ function coachShareDispatch_(action, payload) {
             }
         }
         else {
+
             const owner = coachRequireSession_(p).owner;
-            if (action === 'createCoachShare')
+
+            if (action === 'getCoachNotifications') {
+
+                result = csNotifications_(owner);
+
+            } else if (action === 'createCoachShare') {
+
                 result = csCreate_(p, owner);
-            else {
+
+            } else {
+
                 const { a, shares, s } = csOwned_(p, owner);
                 switch (action) {
                     case 'updateCoachShareSettings':
@@ -411,6 +730,12 @@ function coachShareDispatch_(action, payload) {
                         break;
                     case 'getCoachShareComments':
                         result = csPage_(csComments_(shares.map(x => x.idx)).sort((x, y) => y.created_at.localeCompare(x.created_at)), p);
+                        break;
+                    case 'setCoachCommentRead':
+                        result = csSetCommentRead_(p, shares);
+                        break;
+                    case 'markCoachCommentsRead':
+                        result = csMarkCommentsRead_(p, shares);
                         break;
                     case 'moderateCoachComment':
                         result = csModerate_(p, shares);
@@ -495,4 +820,406 @@ function testCoachSharePersistentUrl() {
     csReject_(() => csRecoverUrl_({ ...row, token_hash: csHash_('other') }), 'Hash mismatch');
     csReject_(() => csShareUrl_(url + '&note=' + token, slug, token), 'Duplicate parameter');
     Logger.log('RESULT: PERSISTENT URL TESTS PASSED');
+}
+
+function testCoachCommentReadState() {
+    const stamp = '2026-11-29T12:00:00.000Z';
+    const legacy = csNormalizeCommentReadRow_(Array(7).fill('x'));
+    csAssert_(legacy[7] === true && legacy[8] === '', 'Legacy comment read');
+    const fresh = csNormalizeCommentReadRow_([...Array(7).fill('x'), false]);
+    csAssert_(fresh[7] === false && fresh[8] === '', 'New unread row');
+    const c = { status: 'pending', admin_read: false, admin_read_at: '', updated_at: stamp };
+    const read = csCommentReadNext_(c, true, stamp);
+    csAssert_(read.admin_read && read.admin_read_at === stamp, 'Mark read');
+    csAssert_(read.status === c.status && read.updated_at === c.updated_at, 'Moderation unchanged');
+    csAssert_(csCommentReadNext_(read, true, stamp) === read, 'Idempotent read');
+    const unread = csCommentReadNext_(read, false, stamp);
+    csAssert_(!unread.admin_read && unread.admin_read_at === '', 'Mark unread');
+    csReject_(() => csCommentReadNext_(c, 'true', stamp), 'Strict boolean');
+    csReject_(() => csCommentReadNext_({ ...c, status: 'deleted' }, true, stamp), 'Deleted rejected');
+    csReject_(() => csCommentReadNext_(null, true, stamp), 'Missing comment rejected');
+    csReject_(() => csNormalizeCommentReadRow_([...Array(7).fill('x'), 'false']), 'Invalid stored state');
+    Logger.log('RESULT: COMMENT READ TESTS PASSED');
+}
+
+
+// =====================================================
+// TEST - COACH NOTIFICATION ENGINE
+// =====================================================
+
+function testCoachNotifications() {
+
+    const owner = 'test-owner';
+
+    const otherOwner = 'another-owner';
+
+    const makeArticle = (id, title, status, articleOwner) => {
+
+        const row = new Array(12).fill('');
+
+        row[0] = id;
+        row[1] = title;
+        row[8] = status;
+        row[11] = articleOwner;
+
+        return row;
+
+    };
+
+    const articles = [
+        makeArticle('a1', 'Article One', 'h', owner),
+        makeArticle('a2', 'Article Two', 'h', owner),
+        makeArticle('a3', 'Private Article', 'h', otherOwner),
+        makeArticle('a4', 'Deleted Article', 'n', owner)
+    ];
+
+    const shares = [
+        {
+            idx: 's1',
+            article_id: 'a1',
+            revoked: false
+        },
+        {
+            idx: 's2',
+            article_id: 'a1',
+            revoked: true
+        },
+        {
+            idx: 's3',
+            article_id: 'a2',
+            revoked: false
+        },
+        {
+            idx: 's4',
+            article_id: 'a3'
+        },
+        {
+            idx: 's5',
+            article_id: 'a4'
+        }
+    ];
+
+    const makeComment = (shareId, read, status, date) => {
+
+        return {
+            share_id: shareId,
+            admin_read: read,
+            status: status,
+            created_at: date
+        };
+
+    };
+
+    const comments = [
+
+        makeComment(
+            's1', false, 'pending',
+            '2026-11-29T10:00:00.000Z'
+        ),
+
+        makeComment(
+            's2', false, 'approved',
+            '2026-11-29T11:00:00.000Z'
+        ),
+
+        makeComment(
+            's3', false, 'approved',
+            '2026-11-29T12:00:00.000Z'
+        ),
+
+        makeComment(
+            's1', true, 'approved',
+            '2026-11-29T13:00:00.000Z'
+        ),
+
+        makeComment(
+            's1', false, 'deleted',
+            '2026-11-29T14:00:00.000Z'
+        ),
+
+        makeComment(
+            's4', false, 'pending',
+            '2026-11-29T15:00:00.000Z'
+        ),
+
+        makeComment(
+            's5', false, 'pending',
+            '2026-11-29T16:00:00.000Z'
+        )
+
+    ];
+
+    const result = csBuildNotifications_(
+        articles,
+        shares,
+        comments,
+        owner
+    );
+
+    csAssert_(
+        result.total_unread === 3,
+        'Total unread comments'
+    );
+
+    csAssert_(
+        result.articles_with_unread === 2,
+        'Articles with notifications'
+    );
+
+    const first = result.articles.find(
+        a => a.article_id === 'a1'
+    );
+
+    csAssert_(
+        first && first.unread_count === 2,
+        'Historical shares included'
+    );
+
+    csAssert_(
+        first.last_comment_at ===
+            '2026-11-29T11:00:00.000Z',
+        'Read and deleted comments excluded'
+    );
+
+    csAssert_(
+        !result.articles.some(
+            a => a.article_id === 'a3'
+        ),
+        'Other owner excluded'
+    );
+
+    csAssert_(
+        !result.articles.some(
+            a => a.article_id === 'a4'
+        ),
+        'Deleted article excluded'
+    );
+
+    csAssert_(
+        result.articles[0].article_id === 'a2',
+        'Most recent notification first'
+    );
+
+    const empty = csBuildNotifications_(
+        articles,
+        shares,
+        [],
+        owner
+    );
+
+    csAssert_(
+        empty.total_unread === 0 &&
+        empty.articles_with_unread === 0 &&
+        empty.articles.length === 0,
+        'Empty notification state'
+    );
+
+    csAssert_(
+        result.articles.every(item =>
+            Object.keys(item).sort().join(',') ===
+            'article_id,last_comment_at,title,unread_count'
+        ),
+        'Notification response fields restricted'
+    );
+
+    csAssert_(
+        coachShareDispatch_(
+            'getCoachNotifications',
+            {}
+        ).success === false,
+        'Unauthorized notification request'
+    );
+
+    Logger.log(
+        'RESULT: NOTIFICATION TESTS PASSED'
+    );
+
+}
+
+
+// =====================================================
+// TEST - COACH ARTICLE ENGAGEMENT SUMMARY
+// =====================================================
+
+function testCoachPublicationSummary() {
+
+    const owner = 'test-owner';
+
+    const now = Date.parse(
+        '2026-12-05T15:00:00.000Z'
+    );
+
+    const makeArticle = (id, status, articleOwner) => {
+
+        const row = new Array(12).fill('');
+
+        row[0] = id;
+        row[8] = status;
+        row[11] = articleOwner;
+
+        return row;
+
+    };
+
+    const articles = [
+        makeArticle('a1', 'h', owner),
+        makeArticle('a2', 'h', owner),
+        makeArticle('a3', 'h', owner),
+        makeArticle('a4', 'h', owner),
+        makeArticle('a5', 'h', 'another-owner'),
+        makeArticle('a6', 'n', owner),
+        makeArticle('a7', 'h', owner)
+    ];
+
+    const shares = [
+
+        {
+            idx: 's1',
+            article_id: 'a1',
+            revoked: false,
+            expires_at: ''
+        },
+        {
+            idx: 's2',
+            article_id: 'a1',
+            revoked: true,
+            expires_at: ''
+        },
+        {
+            idx: 's3',
+            article_id: 'a2',
+            revoked: false,
+            expires_at: ''
+        },
+        {
+            idx: 's4',
+            article_id: 'a4',
+            revoked: true,
+            expires_at: ''
+        },
+        {
+            idx: 's5',
+            article_id: 'a5',
+            revoked: false,
+            expires_at: ''
+        },
+        {
+            idx: 's6',
+            article_id: 'a6',
+            revoked: false,
+            expires_at: ''
+        },
+        {
+            idx: 's7',
+            article_id: 'a7',
+            revoked: false,
+            expires_at: '2026-12-01T00:00:00.000Z'
+        }
+
+    ];
+
+    const visits = [
+
+        {
+            article_id: 'a1',
+            share_id: 's1',
+            started_at: '2026-12-05T12:00:00.000Z'
+        },
+        {
+            article_id: 'a1',
+            share_id: 's2',
+            started_at: '2026-12-01T10:00:00.000Z'
+        },
+        {
+            article_id: 'a1',
+            share_id: 's1',
+            started_at: '2026-12-05T14:00:00.000Z'
+        },
+        {
+            article_id: 'a5',
+            share_id: 's5',
+            started_at: '2026-12-05T13:00:00.000Z'
+        }
+
+    ];
+
+    const result = csBuildPublicationSummary_(
+        articles,
+        shares,
+        visits,
+        owner,
+        now
+    );
+
+    const first = result.find(
+        item => item.article_id === 'a1'
+    );
+
+    const second = result.find(
+        item => item.article_id === 'a2'
+    );
+
+    csAssert_(
+        result.length === 2,
+        'Only owned articles with active publications'
+    );
+
+    csAssert_(
+        first && first.access_count === 3,
+        'Historical visits preserved'
+    );
+
+    csAssert_(
+        first.last_access_at ===
+        '2026-12-05T14:00:00.000Z',
+        'Most recent visit identified'
+    );
+
+    csAssert_(
+        second && second.access_count === 0,
+        'Published article without visits'
+    );
+
+    csAssert_(
+        second.last_access_at === '',
+        'No date when no visits exist'
+    );
+
+    csAssert_(
+        !result.some(item => item.article_id === 'a3'),
+        'Unpublished article excluded'
+    );
+
+    csAssert_(
+        !result.some(item => item.article_id === 'a4'),
+        'Revoked publication excluded'
+    );
+
+    csAssert_(
+        !result.some(item => item.article_id === 'a5'),
+        'Other owner excluded'
+    );
+
+    csAssert_(
+        !result.some(item => item.article_id === 'a6'),
+        'Deleted article excluded'
+    );
+
+    csAssert_(
+        !result.some(item => item.article_id === 'a7'),
+        'Expired publication excluded'
+    );
+
+    csAssert_(
+        result.every(item =>
+            Object.keys(item).sort().join(',') ===
+            'access_count,article_id,last_access_at'
+        ),
+        'Publication response fields restricted'
+    );
+
+    Logger.log(
+        'RESULT: PUBLICATION SUMMARY TESTS PASSED'
+    );
+
 }

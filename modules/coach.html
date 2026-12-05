@@ -447,17 +447,67 @@
                         </div>
                         <div class="flex flex-wrap items-center
                             gap-2 mt-1 text-[11px]">
+
                             <span class="bg-violet-50 text-violet-700
                                 rounded-full px-2 py-0.5">
                                 {{ coachTopicLabel(row.topic) }}
                             </span>
+
                             <span class="text-slate-400">
                                 {{ coachFormatDate(row.created_at) }}
                             </span>
-                            <span v-if="row.word_count > 0" class="text-slate-400">
+
+                            <span v-if="row.word_count > 0"
+                                class="text-slate-400">
                                 · {{ coachReadingTime(row.word_count) }}
                                 min read
                             </span>
+
+                            <!-- ARTICLE ENGAGEMENT SUMMARY -->
+
+                            <template v-if="csArticlePublication(row.idx)">
+
+                                <!-- TOTAL VIEWS -->
+
+                                <span class="inline-flex items-center
+                                    gap-1 text-violet-600 font-medium
+                                    whitespace-nowrap"
+                                    title="Total publication views">
+
+                                    <span class="material-symbols-outlined
+                                        text-[14px]"
+                                        aria-hidden="true">
+                                        visibility
+                                    </span>
+
+                                    {{ csArticlePublication(row.idx).access_count }}
+                                    views
+
+                                </span>
+
+                                <!-- LAST PUBLICATION VISIT -->
+
+                                <span
+                                    v-if="csArticlePublication(row.idx).last_access_at"
+                                    class="inline-flex items-center
+                                        gap-1 text-slate-400
+                                        whitespace-nowrap"
+                                    title="Last publication visit">
+
+                                    <span class="material-symbols-outlined
+                                        text-[14px]"
+                                        aria-hidden="true">
+                                        schedule
+                                    </span>
+
+                                    {{ csArticleLastVisit(
+                                        csArticlePublication(row.idx).last_access_at
+                                    ) }}
+
+                                </span>
+
+                            </template>
+
                         </div>
                     </div>
                 </button>
