@@ -19,6 +19,7 @@ const COACH_SESSION_SECONDS = 21600;
 const COACH_MAX_TITLE_LENGTH = 250;
 const COACH_MAX_HTML_LENGTH = 46000;
 const COACH_MAX_TEXT_LENGTH = 40000;
+const COACH_INTERACTIVE_ENABLED = true;
 
 // Exact HTTPS CDN hostnames. Configure before enabling images.
 const COACH_IMAGE_HOSTS = ['thisfor90s.github.io'];
@@ -37,8 +38,16 @@ const COACH_HEADERS = [
   'status',
   'created_at',
   'updated_at',
-  'owner_id'
+  'owner_id',
+  'content_type'
 ];
+
+// ARTICLE CONTENT TYPES
+
+const COACH_CONTENT_TYPES = Object.freeze({
+  RICH_TEXT: 'rich_text',
+  INTERACTIVE_HTML: 'interactive_html'
+});
 
 const COACH_TOPICS = [
   'self_improvement',
@@ -705,6 +714,60 @@ function coachValidateStyle_(style) {
 }
 
 // =====================================================
+// ARTICLE CONTENT TYPE VALIDATION
+// =====================================================
+
+function coachValidateContentType_(value) {
+
+  // Backward compatibility.
+
+  if (value === undefined || value === '') {
+
+    return COACH_CONTENT_TYPES.RICH_TEXT;
+
+  }
+
+  coachRequire_(
+    value === COACH_CONTENT_TYPES.RICH_TEXT ||
+    value === COACH_CONTENT_TYPES.INTERACTIVE_HTML,
+    'Invalid article content type'
+  );
+
+  return value;
+
+}
+
+// =====================================================
+// INTERACTIVE HTML SOURCE VALIDATION
+// =====================================================
+
+function coachValidateInteractiveHtml_(html) {
+
+  coachRequire_(
+    typeof html === 'string' &&
+    html.trim() !== '',
+    'Article content is required'
+  );
+
+  coachRequire_(
+    html.length <= COACH_MAX_HTML_LENGTH,
+    'HTML content exceeds maximum length'
+  );
+
+  coachRequire_(
+    html.indexOf('\u0000') === -1,
+    'Invalid interactive HTML source'
+  );
+
+  return {
+    html: html,
+    text: '',
+    wordCount: 0
+  };
+
+}
+
+// =====================================================
 // 08. ARTICLE VALIDATION
 // =====================================================
 
@@ -735,9 +798,26 @@ function coachValidateArticle_(record) {
     'Invalid article topic'
   );
 
-  var content = coachValidateHtml_(
-    record.content_html
+  var contentType = coachValidateContentType_(
+    record.content_type
   );
+
+  coachRequire_(
+    contentType !== COACH_CONTENT_TYPES.INTERACTIVE_HTML ||
+    COACH_INTERACTIVE_ENABLED,
+    'Interactive HTML is currently disabled'
+  );
+
+  var content =
+    contentType === COACH_CONTENT_TYPES.INTERACTIVE_HTML
+
+      ? coachValidateInteractiveHtml_(
+          record.content_html
+        )
+
+      : coachValidateHtml_(
+          record.content_html
+        );
 
   coachDebug_('Article validated');
 
@@ -746,7 +826,8 @@ function coachValidateArticle_(record) {
     topic: record.topic,
     content_html: content.html,
     content_text: content.text,
-    word_count: content.wordCount
+    word_count: content.wordCount,
+    content_type: contentType
   };
 
 }
@@ -760,7 +841,7 @@ function coachReadRows_() {
   var response =
     Sheets.Spreadsheets.Values.get(
       COACH_SHEET_ID,
-      "'" + COACH_SHEET_NAME + "'!A:L",
+      "'" + COACH_SHEET_NAME + "'!A:M",
       {
         valueRenderOption: 'UNFORMATTED_VALUE'
       }
@@ -789,7 +870,19 @@ function coachReadRows_() {
     (rows.length - 1)
   );
 
-  return rows.slice(1);
+  return rows.slice(1).map(function(row) {
+
+    if (!row[0]) return row;
+
+    var normalized = row.slice();
+
+    normalized[12] = coachValidateContentType_(
+      normalized[12]
+    );
+
+    return normalized;
+
+  });
 
 }
 
@@ -850,7 +943,8 @@ function coachPublic_(row) {
     archived: row[7] === true,
     status: row[8],
     created_at: row[9],
-    updated_at: row[10]
+    updated_at: row[10],
+    content_type: coachValidateContentType_(row[12])
   };
 
 }
@@ -905,7 +999,7 @@ function coachAppend_(row) {
       values: [row]
     },
     COACH_SHEET_ID,
-    "'" + COACH_SHEET_NAME + "'!A:L",
+    "'" + COACH_SHEET_NAME + "'!A:M",
     {
       valueInputOption: 'RAW',
       insertDataOption: 'INSERT_ROWS'
@@ -1036,7 +1130,9 @@ function coachSaveArticle_(payload, rows, owner) {
       existing[8] === 'h' &&
       existing[1] === article.title &&
       existing[2] === article.topic &&
-      existing[3] === article.content_html,
+      existing[3] === article.content_html &&
+      coachValidateContentType_(existing[12]) ===
+        article.content_type,
       'Article ID conflict'
     );
 
@@ -1064,9 +1160,9 @@ function coachSaveArticle_(payload, rows, owner) {
     'h',
     stamp,
     stamp,
-    owner
+    owner,
+    article.content_type
   ];
-
   var saved = coachAppend_(row);
 
   coachDebug_('Article created');
@@ -1102,6 +1198,12 @@ function coachPlanMutation_(
 
       var article = coachValidateArticle_(
         payload.record
+      );
+
+      coachRequire_(
+        article.content_type ===
+          coachValidateContentType_(original[12]),
+        'Article content type cannot be changed'
       );
 
       row[1] = article.title;
@@ -1298,6 +1400,10 @@ function coachDispatch_(action, payload) {
     'Invalid article',
     'Invalid article title',
     'Invalid article topic',
+    'Invalid article content type',
+    'Article content type cannot be changed',
+    'Invalid interactive HTML source',
+    'Interactive HTML is currently disabled',
     'Article content is required',
     'Article content is empty',
     'HTML content exceeds maximum length',
@@ -1538,7 +1644,7 @@ function testCoachConfiguration() {
   var rows = coachReadRows_();
 
   testCoachAssert_(
-    COACH_HEADERS.length === 12,
+    COACH_HEADERS.length === 13,
     'Expected schema'
   );
 
@@ -1946,4 +2052,144 @@ function testCoachImages() {
     Logger.log('[SKIP] Image-only and mixed content: configure CDN hostname first');
   }
   Logger.log('RESULT: IMAGE TESTS COMPLETED');
+}
+
+// =====================================================
+// TEST - COACH ARTICLE CONTENT TYPES
+// =====================================================
+
+function testCoachContentTypes() {
+
+  testCoachAssert_(
+    COACH_HEADERS.length === 13 &&
+    COACH_HEADERS[12] === 'content_type',
+    'Content type schema'
+  );
+
+  testCoachAssert_(
+    coachValidateContentType_(undefined) === 'rich_text',
+    'Legacy article compatibility'
+  );
+
+  testCoachAssert_(
+    coachValidateContentType_('') === 'rich_text',
+    'Empty content type compatibility'
+  );
+
+  testCoachAssert_(
+    coachValidateContentType_('rich_text') === 'rich_text',
+    'Explicit rich text type'
+  );
+
+  testCoachAssert_(
+    coachValidateContentType_('interactive_html') ===
+      'interactive_html',
+    'Interactive content type recognized'
+  );
+
+  testCoachReject_(function() {
+
+    coachValidateContentType_('unknown_type');
+
+  }, 'Invalid article content type');
+
+  var source =
+    '<!DOCTYPE html>\n' +
+    '<style>body{color:purple}</style>\n' +
+    '<h1>Test</h1>\n' +
+    '<script>console.log("Coach");</script>';
+
+  var interactive =
+    coachValidateInteractiveHtml_(source);
+
+  testCoachAssert_(
+    interactive.html === source,
+    'Interactive source preserved exactly'
+  );
+
+  testCoachAssert_(
+    interactive.text === '' &&
+    interactive.wordCount === 0,
+    'Interactive metadata'
+  );
+
+  testCoachReject_(function() {
+
+    coachValidateInteractiveHtml_('');
+
+  }, 'Article content is required');
+
+  testCoachReject_(function() {
+
+    coachValidateInteractiveHtml_(
+      'a'.repeat(46001)
+    );
+
+  }, 'HTML content exceeds maximum length');
+
+  testCoachReject_(function() {
+
+    coachValidateInteractiveHtml_('HTML\u0000');
+
+  }, 'Invalid interactive HTML source');
+
+  testCoachReject_(function() {
+
+    coachValidateHtml_(
+      '<script>console.log("Test");</script>'
+    );
+
+  }, 'Unsupported HTML tag');
+
+  var richText = coachValidateArticle_({
+
+    title: 'Test article',
+
+    topic: 'education',
+
+    content_html: '<p>Test content</p>'
+
+  });
+
+  testCoachAssert_(
+    richText.content_type === 'rich_text',
+    'Legacy request compatibility'
+  );
+
+  var record = {
+
+    title: 'Interactive article',
+
+    topic: 'education',
+
+    content_type: 'interactive_html',
+
+    content_html: source
+
+  };
+
+  if (COACH_INTERACTIVE_ENABLED) {
+
+    var article = coachValidateArticle_(record);
+
+    testCoachAssert_(
+      article.content_html === source &&
+      article.content_type === 'interactive_html',
+      'Interactive article accepted'
+    );
+
+  } else {
+
+    testCoachReject_(function() {
+
+      coachValidateArticle_(record);
+
+    }, 'Interactive HTML is currently disabled');
+
+  }
+
+  Logger.log(
+    'RESULT: CONTENT TYPE TESTS PASSED'
+  );
+
 }

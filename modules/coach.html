@@ -239,6 +239,59 @@
                     </span>
                 </button>
             </div>
+
+            <!-- ARTICLE CONTENT TYPE -->
+
+            <div class="space-y-1">
+
+                <label class="text-xs font-medium text-slate-600">
+                    Content type
+                </label>
+
+                <div class="grid grid-cols-2 gap-2">
+
+                    <button
+                        type="button"
+                        @click="coachSetContentType('rich_text')"
+                        :disabled="!!coachExpected || coachBusy || !!coachPending"
+                        :class="!coachIsInteractive
+                            ? 'bg-violet-700 text-white border-violet-700'
+                            : 'bg-white text-violet-700 border-violet-200'"
+                        class="flex items-center justify-center gap-2
+                            border rounded-lg px-3 py-2 text-xs
+                            font-medium disabled:opacity-60">
+
+                        <span class="material-symbols-outlined text-lg">
+                            article
+                        </span>
+
+                        Rich Text
+
+                    </button>
+
+                    <button
+                        type="button"
+                        @click="coachSetContentType('interactive_html')"
+                        :disabled="!!coachExpected || coachBusy || !!coachPending"
+                        :class="coachIsInteractive
+                            ? 'bg-violet-700 text-white border-violet-700'
+                            : 'bg-white text-violet-700 border-violet-200'"
+                        class="flex items-center justify-center gap-2
+                            border rounded-lg px-3 py-2 text-xs
+                            font-medium disabled:opacity-60">
+
+                        <span class="material-symbols-outlined text-lg">
+                            code
+                        </span>
+
+                        Interactive HTML
+
+                    </button>
+
+                </div>
+
+            </div>
+
             <!-- TITLE / TOPIC -->
             <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
                 <label class="md:col-span-2 text-xs font-medium">
@@ -266,7 +319,7 @@
                 </label>
             </div>
             <!-- RICH TEXT EDITOR -->
-            <div>
+            <div v-if="!coachIsInteractive">
                 <div class="flex items-center justify-between gap-2 mb-2">
                     <label class="text-xs font-medium">
                         Content *
@@ -315,6 +368,125 @@
                     </span>
                 </div>
             </div>
+
+            <!-- INTERACTIVE HTML EDITOR -->
+
+            <section
+                v-if="coachIsInteractive"
+                class="space-y-3">
+
+                <!-- EDITOR TOOLBAR -->
+
+                <div class="flex flex-wrap items-center
+                    justify-between gap-2">
+
+                    <span class="text-xs font-medium
+                        text-violet-700">
+
+                        HTML · CSS · JavaScript
+
+                    </span>
+
+                    <div class="flex items-center gap-2">
+
+                        <button
+                            type="button"
+                            @click="coachStopInteractivePreview()"
+                            :class="!coachInteractivePreview
+                                ? 'bg-violet-700 text-white'
+                                : 'border border-violet-200 text-violet-700'"
+                            class="rounded-lg px-3 py-2 text-xs">
+
+                            Code
+
+                        </button>
+
+                        <button
+                            type="button"
+                            @click="coachRunInteractivePreview()"
+                            :disabled="!coachInteractiveCanPreview"
+                            :class="coachInteractivePreview
+                                ? 'bg-violet-700 text-white'
+                                : 'border border-violet-200 text-violet-700'"
+                            class="rounded-lg px-3 py-2 text-xs
+                                disabled:opacity-40">
+
+                            Preview
+
+                        </button>
+
+                    </div>
+
+                </div>
+
+                <!-- SOURCE CODE -->
+
+                <textarea
+                    v-show="!coachInteractivePreview"
+                    v-model="coachInteractiveSource"
+                    @input="coachInteractiveChanged()"
+                    :disabled="coachBusy || !!coachPending"
+                    spellcheck="false"
+                    autocapitalize="off"
+                    autocomplete="off"
+                    aria-label="Interactive HTML source code"
+                    placeholder="Paste your HTML, CSS and JavaScript here..."
+                    class="block w-full min-h-[360px]
+                        bg-slate-900 text-violet-100
+                        font-mono text-xs leading-relaxed
+                        p-4 rounded-xl resize-y
+                        focus:outline-none
+                        focus:ring-2 focus:ring-violet-400">
+                </textarea>
+
+                <!-- ISOLATED PREVIEW -->
+
+                <div
+                    v-if="coachInteractivePreview"
+                    ref="coachInteractiveHost"
+                    class="w-full overflow-hidden
+                        border border-violet-200 rounded-xl">
+                </div>
+
+                <!-- CHARACTER COUNTER -->
+
+                <div class="flex flex-wrap items-center
+                    justify-between gap-2 text-xs">
+
+                    <span
+                        :class="coachInteractiveLength > 46000
+                            ? 'text-red-600'
+                            : 'text-slate-400'">
+
+                        {{ coachInteractiveLength.toLocaleString('en-US') }}
+                        / 46,000 characters
+
+                    </span>
+
+                    <span class="inline-flex items-center
+                        gap-1 text-violet-700">
+
+                        <span class="material-symbols-outlined text-sm">
+                            shield
+                        </span>
+
+                        Isolated preview
+
+                    </span>
+
+                </div>
+
+                <p
+                    v-if="coachInteractiveError"
+                    class="text-xs text-red-600">
+
+                    {{ coachInteractiveError }}
+
+                </p>
+
+
+            </section>
+
             <!-- FORM ACTIONS -->
             <div class="flex justify-end gap-2">
                 <button type="button" @click="coachCancel()" :disabled="coachBusy || !!coachPending" class="border border-slate-200 rounded-lg
@@ -658,9 +830,72 @@
                         </button>
                     </div>
                 </footer>
-                <!-- RICH CONTENT -->
+                <!-- ARTICLE CONTENT -->
+
                 <div class="p-3 md:p-4">
-                    <div class="ql-editor coach-reading-content" v-html="coachRenderHtml(row.content_html)"></div>
+
+                    <!-- RICH TEXT CONTENT -->
+
+                    <div
+                        v-if="!row.content_type || row.content_type === 'rich_text'"
+                        class="ql-editor coach-reading-content"
+                        v-html="coachRenderHtml(row.content_html)">
+                    </div>
+
+                    <!-- INTERACTIVE HTML CONTENT -->
+
+                    <div
+                        v-else-if="row.content_type === 'interactive_html'"
+                        class="flex flex-col items-center
+                            justify-center gap-3 py-8 px-4
+                            bg-violet-50 border border-violet-100
+                            rounded-xl text-center">
+
+                        <span
+                            class="material-symbols-outlined
+                                text-4xl text-violet-600">
+
+                            code
+
+                        </span>
+
+                        <h4 class="text-sm font-semibold text-violet-800">
+
+                            Interactive publication
+
+                        </h4>
+
+                        <p class="text-xs text-slate-500">
+
+                            Open reading mode to explore this publication.
+
+                        </p>
+
+                        <button
+                            type="button"
+                            @click="coachOpenReading(row)"
+                            :disabled="coachBusy"
+                            class="inline-flex items-center gap-2
+                                bg-violet-700 hover:bg-violet-800
+                                text-white rounded-lg px-4 py-2
+                                text-xs font-medium disabled:opacity-40">
+
+                            <span class="material-symbols-outlined text-lg">
+                                play_arrow
+                            </span>
+
+                            Open publication
+
+                        </button>
+
+                    </div>
+
+                    <p v-else class="text-xs text-slate-500">
+
+                        Unsupported publication format.
+
+                    </p>
+
                 </div>
             </div>
         </article>
@@ -685,12 +920,71 @@
             </button>
         </header>
         <div class="coach-reader-body">
-            <div class="ql-editor coach-reading-content" v-html="coachRenderHtml(coachReadingArticle.content_html)">
+
+            <!-- RICH TEXT READER -->
+
+            <div
+                v-if="!coachReadingArticle.content_type ||
+                    coachReadingArticle.content_type === 'rich_text'"
+                class="ql-editor coach-reading-content"
+                v-html="coachRenderHtml(coachReadingArticle.content_html)">
             </div>
+
+            <!-- INTERACTIVE HTML READER -->
+
+            <div
+                v-else-if="coachReadingArticle.content_type === 'interactive_html'"
+                class="w-full min-w-0">
+
+                <div
+                    ref="coachInteractiveReadingHost"
+                    class="w-full overflow-hidden rounded-lg">
+                </div>
+
+                <p
+                    v-if="coachInteractiveReadingError"
+                    class="text-xs text-red-600 p-3">
+
+                    {{ coachInteractiveReadingError }}
+
+                </p>
+
+            </div>
+
+            <p v-else class="text-sm text-slate-500">
+
+                Unsupported publication format.
+
+            </p>
+
         </div>
+
         <footer class="coach-reader-footer">
-            <span>{{ coachReadingArticle.word_count }} words</span>
-            <span>Updated: {{ coachFormatDate(coachReadingArticle.updated_at) }}</span>
+
+            <span
+                v-if="coachReadingArticle.content_type === 'interactive_html'"
+                class="inline-flex items-center gap-1">
+
+                <span class="material-symbols-outlined text-sm">
+                    code
+                </span>
+
+                Interactive HTML
+
+            </span>
+
+            <span v-else>
+
+                {{ coachReadingArticle.word_count }} words
+
+            </span>
+
+            <span>
+
+                Updated: {{ coachFormatDate(coachReadingArticle.updated_at) }}
+
+            </span>
+
         </footer>
     </section>
     <!-- COACH PUBLISHING STUDIO -->
@@ -702,7 +996,32 @@
           <template v-if="csPanel === 'share'">
             <p class="text-xs">{{ csActive ? 'Active link' : 'No active link' }}</p>
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              <label v-for="(label,key) in {show_brand:'Coach · by for90s',show_views:'Total views',show_unique:'Unique visitors',show_reading_time:'Estimated reading time',show_created_at:'Creation date',show_updated_at:'Last updated date',show_comments:'Show comments',allow_comments:'Allow anonymous comments',moderate_comments:'Require approval'}" :key="key" class="flex items-center gap-2 text-xs"><input type="checkbox" v-model="csSettings[key]" class="accent-violet-700">{{ label }}</label>
+
+                <label
+                    v-for="(label, key) in {
+                        show_brand: 'Coach · by for90s',
+                        show_title: 'Show title',
+                        show_views: 'Total views',
+                        show_unique: 'Unique visitors',
+                        show_reading_time: 'Estimated reading time',
+                        show_created_at: 'Creation date',
+                        show_updated_at: 'Last updated date',
+                        show_comments: 'Show comments',
+                        allow_comments: 'Allow anonymous comments',
+                        moderate_comments: 'Require approval'
+                    }"
+                    :key="key"
+                    class="flex items-center gap-2 text-xs">
+
+                    <input
+                        type="checkbox"
+                        v-model="csSettings[key]"
+                        class="accent-violet-700">
+
+                    {{ label }}
+
+                </label>
+
             </div>
 
             <!-- PUBLICATION TITLE COLOR -->

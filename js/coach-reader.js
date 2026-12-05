@@ -73,12 +73,69 @@
 
     }
 
-    function render(a) {
+    // =================================================
+    // INTERACTIVE PUBLICATION RENDERING
+    // =================================================
+
+    function renderInteractive(a) {
+
+        const host = $('content');
+
+        if (typeof CoachInteractive === 'undefined') {
+
+            throw Error(
+                'Interactive publication engine unavailable'
+            );
+
+        }
+
+        CoachInteractive.validate(a.content_html);
+
+        CoachInteractive.destroy(host);
+
+        host.replaceChildren();
+
+        const height = Math.max(
+            480,
+            window.innerHeight - 180
+        );
+
+        CoachInteractive.mount(
+            host,
+            a.content_html,
+            {
+                title: a.title,
+                height
+            }
+        );
+
+    }
+
+    function render(a, metadataOnly = false) {
+
+        const contentType =
+            a.content_type || 'rich_text';
+
+        if (
+            !['rich_text', 'interactive_html']
+                .includes(contentType)
+        ) {
+
+            throw Error(
+                'Unsupported publication format'
+            );
+
+        }
+
         settings = a.settings;
 
         const title = $('title');
 
         title.textContent = a.title;
+
+        // PUBLICATION TITLE VISIBILITY
+
+        title.hidden = settings.show_title === false;
 
         const accentColor =
             typeof settings.title_color === 'string' &&
@@ -96,14 +153,103 @@
         add('show_views', a.access_count, v => `${v} views`); add('show_unique', a.unique_count, v => `${v} unique visitors`); add('show_reading_time', a.estimated_minutes, v => `${v} min read`);
         const date = v => new Date(v).toLocaleDateString('en', { timeZone: 'America/Bogota' });
         add('show_created_at', a.created_at, v => 'Created: ' + date(v)); add('show_updated_at', a.updated_at, v => 'Updated: ' + date(v));
-        const fragment = DOMPurify.sanitize(a.content_html, { RETURN_DOM_FRAGMENT: true, ALLOW_DATA_ATTR: false, ALLOWED_TAGS: ['p', 'div', 'span', 'br', 'hr', 'strong', 'b', 'em', 'i', 'u', 's', 'strike', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'ul', 'ol', 'li', 'blockquote', 'pre', 'code', 'a', 'img'], ALLOWED_ATTR: ['class', 'style', 'href', 'data-list', 'src', 'alt', 'width', 'loading', 'referrerpolicy'] });
-        fragment.querySelectorAll('img').forEach(img => { const src = img.getAttribute('src') || ''; if (!/^https:\/\/thisfor90s\.github\.io\/cdn_images_for90s\/[A-Za-z0-9_./%-]+$/.test(src) || /(?:\.\.|%)/.test(src)) { img.remove(); return; } img.referrerPolicy = 'no-referrer'; img.loading = 'lazy'; });
-        fragment.querySelectorAll('a').forEach(a => { a.target = '_blank'; a.rel = 'noopener noreferrer'; });
-                // Normalize publication text before rendering.
+        // =================================================
+        // PUBLICATION CONTENT RENDERING
+        // =================================================
 
-        normalizeTextSpaces(fragment);
+        if (!metadataOnly) {
 
-        $('content').replaceChildren(fragment);
+            if (contentType === 'interactive_html') {
+
+                renderInteractive(a);
+
+            } else {
+
+                // Preserve the original Rich Text renderer.
+
+                const host = $('content');
+
+                if (typeof CoachInteractive !== 'undefined') {
+
+                    CoachInteractive.destroy(host);
+
+                }
+
+                const fragment = DOMPurify.sanitize(
+                    a.content_html,
+                    {
+                        RETURN_DOM_FRAGMENT: true,
+
+                        ALLOW_DATA_ATTR: false,
+
+                        ALLOWED_TAGS: [
+                            'p', 'div', 'span', 'br', 'hr',
+                            'strong', 'b', 'em', 'i',
+                            'u', 's', 'strike',
+                            'h1', 'h2', 'h3',
+                            'h4', 'h5', 'h6',
+                            'ul', 'ol', 'li',
+                            'blockquote', 'pre',
+                            'code', 'a', 'img'
+                        ],
+
+                        ALLOWED_ATTR: [
+                            'class',
+                            'style',
+                            'href',
+                            'data-list',
+                            'src',
+                            'alt',
+                            'width',
+                            'loading',
+                            'referrerpolicy'
+                        ]
+                    }
+                );
+
+                fragment
+                    .querySelectorAll('img')
+                    .forEach(img => {
+
+                        const src =
+                            img.getAttribute('src') || '';
+
+                        if (
+                            !/^https:\/\/thisfor90s\.github\.io\/cdn_images_for90s\/[A-Za-z0-9_./%-]+$/.test(src) ||
+                            /(?:\.\.|%)/.test(src)
+                        ) {
+
+                            img.remove();
+
+                            return;
+
+                        }
+
+                        img.referrerPolicy = 'no-referrer';
+
+                        img.loading = 'lazy';
+
+                    });
+
+                fragment
+                    .querySelectorAll('a')
+                    .forEach(a => {
+
+                        a.target = '_blank';
+
+                        a.rel = 'noopener noreferrer';
+
+                    });
+
+                // Normalize publication text.
+
+                normalizeTextSpaces(fragment);
+
+                host.replaceChildren(fragment);
+
+            }
+
+        }
 
         // Complete the loading state.
 
@@ -180,7 +326,49 @@
 
         }
         ids = { visitor_id: identity('localStorage', 'neptuno_coach_visitor'), session_id: identity('sessionStorage', 'neptuno_coach_session'), visit_id: uuid() };
-        try { const v = await call('registerCoachVisit', ids); registered = v.verified === true; if (registered) { lastTick = lastActivity = performance.now(); timer = setInterval(tick, 1000); setInterval(flush, 30000); if (settings.show_views || settings.show_unique) { const fresh = await call('getCoachSharedArticle'); render(fresh.article); } } } catch (_) { $('status').textContent = 'Reading statistics temporarily unavailable.'; $('status').hidden = false; }
+        try {
+
+            const v = await call(
+                'registerCoachVisit',
+                ids
+            );
+
+            registered = v.verified === true;
+
+            if (registered) {
+
+                lastTick = lastActivity = performance.now();
+
+                timer = setInterval(tick, 1000);
+
+                setInterval(flush, 30000);
+
+                if (
+                    settings.show_views ||
+                    settings.show_unique
+                ) {
+
+                    const fresh = await call(
+                        'getCoachSharedArticle'
+                    );
+
+                    render(
+                        fresh.article,
+                        d.article.content_type === 'interactive_html'
+                    );
+
+                }
+
+            }
+
+        } catch (_) {
+
+            $('status').textContent =
+                'Reading statistics temporarily unavailable.';
+
+            $('status').hidden = false;
+
+        }
         try { await comments(true); } catch (_) { $('comment-status').textContent = 'Comments temporarily unavailable.'; }
     }
     // Register activity listeners only for regular readers.
@@ -234,6 +422,14 @@ window.coachReaderStarted = true;
 start().catch(error => {
 
     console.error('[COACH READER]', error);
+
+    if (typeof CoachInteractive !== 'undefined') {
+
+        CoachInteractive.destroy(
+            $('content')
+        );
+
+    }
 
     $('publication').hidden = true;
     $('comments').hidden = true;

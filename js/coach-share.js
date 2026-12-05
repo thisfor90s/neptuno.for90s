@@ -407,12 +407,13 @@ const CoachShareMixin = {
         csDefaults() {
             return {
                 show_brand: true,
+                show_title: true,
                 show_views: true,
                 show_unique: false,
                 show_reading_time: true,
                 show_comments: true,
-                allow_comments: false,
-                moderate_comments: true,
+                allow_comments: true,
+                moderate_comments: false,
                 show_created_at: false,
                 show_updated_at: false,
                 title_color: '#6D28D9'

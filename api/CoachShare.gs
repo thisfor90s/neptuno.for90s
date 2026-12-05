@@ -1,18 +1,19 @@
 /* NEPTUNO FZ - COACH SECURE SHARE V1.0 */
 // 01. Configuration and contracts
 const CS_SCHEMAS = Object.freeze({
-    Coach_Shares: 'idx article_id slug token_hash created_at expires_at revoked revoked_at last_access_at access_count unique_count reading_seconds reading_samples show_brand show_views show_unique show_reading_time show_comments allow_comments moderate_comments updated_at show_created_at show_updated_at title_color share_url'.split(' '),
+    Coach_Shares: 'idx article_id slug token_hash created_at expires_at revoked revoked_at last_access_at access_count unique_count reading_seconds reading_samples show_brand show_views show_unique show_reading_time show_comments allow_comments moderate_comments updated_at show_created_at show_updated_at title_color share_url show_title'.split(' '),
     Coach_Visits: 'idx share_id visitor_hash session_hash started_at last_seen_at reading_seconds is_unique article_id'.split(' '),
     Coach_Comments: 'idx share_id visitor_hash comment_text created_at updated_at status admin_read admin_read_at'.split(' ')
 });
 const CS_SETTINGS = Object.freeze({
     show_brand: true,
+    show_title: true,
     show_views: true,
     show_unique: false,
     show_reading_time: true,
     show_comments: true,
-    allow_comments: false,
-    moderate_comments: true,
+    allow_comments: true,
+    moderate_comments: false,
     show_created_at: false,
     show_updated_at: false,
     title_color: '#6D28D9'
@@ -98,11 +99,38 @@ function csRead_(name) {
         if (!r.some(v => v !== '' && v != null))
             return [];
         if (name === 'Coach_Shares') {
-            csRequire_(r.length >= 23 && r.length <= h.length, 'Invalid share row');
-            if (r[23] === undefined || r[23] === '')
+
+            csRequire_(
+                r.length >= 23 &&
+                r.length <= h.length,
+                'Invalid share row'
+            );
+
+            if (r[23] === undefined || r[23] === '') {
+
                 r[23] = CS_SETTINGS.title_color;
-            if (r[24] === undefined)
+
+            }
+
+            if (r[24] === undefined) {
+
                 r[24] = '';
+
+            }
+
+            // Backward compatibility for existing publications.
+
+            if (r[25] === undefined || r[25] === '') {
+
+                r[25] = true;
+
+            }
+
+            csRequire_(
+                typeof r[25] === 'boolean',
+                'Invalid publication title visibility'
+            );
+
         }
         if (name === 'Coach_Comments') {
             csNormalizeCommentReadRow_(r);
@@ -392,8 +420,37 @@ function csMarkCommentsRead_(p, shares) {
 }
 // 06. Public reader. Hidden fields are omitted server-side.
 function csReader_(s, a) {
-    const html = coachValidateHtml_(a[3]);
-    const out = { title: a[1], topic: a[2], content_html: html.html, settings: csSettingsOf_(s) };
+
+    const contentType =
+        coachValidateContentType_(a[12]);
+
+    const interactive =
+        contentType === COACH_CONTENT_TYPES.INTERACTIVE_HTML;
+
+    csRequire_(
+        !interactive || COACH_INTERACTIVE_ENABLED,
+        'Interactive publication unavailable'
+    );
+
+    const html = interactive
+
+        ? coachValidateInteractiveHtml_(a[3])
+
+        : coachValidateHtml_(a[3]);
+
+    const out = {
+
+        title: a[1],
+
+        topic: a[2],
+
+        content_type: contentType,
+
+        content_html: html.html,
+
+        settings: csSettingsOf_(s)
+
+    };
     if (s.show_created_at)
         out.created_at = a[9];
     if (s.show_updated_at)
@@ -1220,6 +1277,72 @@ function testCoachPublicationSummary() {
 
     Logger.log(
         'RESULT: PUBLICATION SUMMARY TESTS PASSED'
+    );
+
+}
+
+// =====================================================
+// TEST - PUBLICATION DISPLAY SETTINGS
+// =====================================================
+
+function testCoachShareDisplaySettings() {
+
+    csAssert_(
+        CS_SCHEMAS.Coach_Shares.length === 26 &&
+        CS_SCHEMAS.Coach_Shares[25] === 'show_title',
+        'Publication title schema'
+    );
+
+    csAssert_(
+        CS_SETTINGS.show_title === true,
+        'Title visible by default'
+    );
+
+    csAssert_(
+        CS_SETTINGS.allow_comments === true,
+        'Anonymous comments enabled by default'
+    );
+
+    csAssert_(
+        CS_SETTINGS.moderate_comments === false,
+        'Approval disabled by default'
+    );
+
+    const hidden = csSettings_(
+        { show_title: false },
+        CS_SETTINGS
+    );
+
+    csAssert_(
+        hidden.show_title === false,
+        'Title visibility can be disabled'
+    );
+
+    const visible = csSettings_(
+        { show_title: true },
+        hidden
+    );
+
+    csAssert_(
+        visible.show_title === true,
+        'Title visibility can be restored'
+    );
+
+    csReject_(
+        () => csSettings_(
+            { show_title: 'false' },
+            CS_SETTINGS
+        ),
+        'Strict title visibility boolean'
+    );
+
+    csAssert_(
+        csSettingsOf_(hidden).show_title === false,
+        'Title visibility included in reader settings'
+    );
+
+    Logger.log(
+        'RESULT: DISPLAY SETTINGS TESTS PASSED'
     );
 
 }

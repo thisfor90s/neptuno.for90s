@@ -10,6 +10,7 @@
 const COACH_FRONTEND_DEBUG = true;
 
 const COACH_HTML_LIMIT = 46000;
+const COACH_INTERACTIVE_WRITE_ENABLED = true;
 const COACH_TITLE_LIMIT = 250;
 const COACH_WORDS_PER_MINUTE = 200;
 
@@ -440,6 +441,14 @@ const CoachMixin = {
             coachFormId: '',
             coachExpected: '',
 
+            // INTERACTIVE PUBLICATIONS
+
+            coachContentType: 'rich_text',
+            coachInteractiveSource: '',
+            coachInteractivePreview: false,
+            coachInteractiveError: '',
+            coachInteractiveReadingError: '',
+
             coachDirty: false,
             coachWords: 0,
             coachImageCount: 0,
@@ -498,6 +507,10 @@ const CoachMixin = {
                 previous === 'coach' &&
                 next !== 'coach'
             ) {
+
+                this.coachDestroyInteractiveReading();
+
+                this.coachStopInteractivePreview();
 
                 this.coachReadingId = null;
 
@@ -706,17 +719,57 @@ const CoachMixin = {
 
         },
 
-        coachCanSave() {
+        coachIsInteractive() {
+
+            return this.coachContentType ===
+                'interactive_html';
+
+        },
+
+        coachInteractiveLength() {
+
+            return this.coachInteractiveSource.length;
+
+        },
+
+        coachInteractiveCanPreview() {
 
             return (
-                !!this.coachForm &&
-                !!this.coachForm.title.trim() &&
-                !!this.coachForm.topic &&
-                (this.coachWords > 0 || this.coachImageCount > 0) &&
-                this.coachImageCount <= 20 &&
-                !this.coachImagePanel &&
+                this.coachIsInteractive &&
+                !!this.coachInteractiveSource.trim() &&
+                this.coachInteractiveLength <= COACH_HTML_LIMIT &&
                 !this.coachBusy &&
                 !this.coachLoading
+            );
+
+        },
+
+        coachCanSave() {
+
+            if (
+                !this.coachForm ||
+                !this.coachForm.title.trim() ||
+                !this.coachForm.topic ||
+                this.coachBusy ||
+                this.coachLoading ||
+                this.coachPending
+            ) return false;
+
+            if (this.coachIsInteractive) {
+
+                return (
+                    COACH_INTERACTIVE_WRITE_ENABLED &&
+                    !!this.coachInteractiveSource.trim() &&
+                    this.coachInteractiveLength <= COACH_HTML_LIMIT &&
+                    !this.coachInteractiveSource.includes('\u0000')
+                );
+
+            }
+
+            return (
+                (this.coachWords > 0 || this.coachImageCount > 0) &&
+                this.coachImageCount <= 20 &&
+                !this.coachImagePanel
             );
 
         }
@@ -760,6 +813,8 @@ const CoachMixin = {
         coachResetSession() {
 
             const token = this.coachToken;
+
+            this.coachDestroyInteractiveReading();
 
             this.coachEpoch++;
 
@@ -1006,12 +1061,169 @@ const CoachMixin = {
 
         },
 
+        // =============================================
+        // INTERACTIVE PUBLICATION MANAGEMENT
+        // =============================================
+
+        coachSetContentType(type) {
+
+            if (
+                !this.coachForm ||
+                this.coachExpected ||
+                this.coachBusy ||
+                this.coachPending ||
+                type === this.coachContentType ||
+                !['rich_text', 'interactive_html'].includes(type)
+            ) return;
+
+            // Preserve the current Rich Text draft.
+
+            if (
+                !this.coachIsInteractive &&
+                this._coachEditor
+            ) {
+
+                this.coachForm.content_html =
+                    coachSanitizeHtml(
+                        this._coachEditor.getSemanticHTML()
+                    );
+
+            }
+
+            this.coachStopInteractivePreview();
+
+            this.coachDestroyEditor();
+
+            this.coachContentType = type;
+
+            this.coachInteractiveError = '';
+
+            this.coachMarkDirty();
+
+            this.$nextTick(() => {
+
+                if (!this.coachIsInteractive) {
+
+                    this.coachMountEditor();
+
+                }
+
+            });
+
+        },
+
+        coachInteractiveChanged() {
+
+            this.coachStopInteractivePreview();
+
+            this.coachInteractiveError = '';
+
+            this.coachMarkDirty();
+
+        },
+
+        coachRunInteractivePreview() {
+
+            if (!this.coachInteractiveCanPreview) return;
+
+            this.coachInteractiveError = '';
+
+            const source = this.coachInteractiveSource;
+
+            try {
+
+                CoachInteractive.validate(source);
+
+                this.coachInteractivePreview = true;
+
+                this.$nextTick(() => {
+
+                    if (
+                        !this.coachForm ||
+                        !this.coachIsInteractive ||
+                        !this.coachInteractivePreview ||
+                        this.activeView !== 'coach'
+                    ) return;
+
+                    try {
+
+                        const host =
+                            this.$refs.coachInteractiveHost;
+
+                        if (!host) {
+
+                            throw new Error(
+                                'Preview container unavailable.'
+                            );
+
+                        }
+
+                        CoachInteractive.mount(
+                            host,
+                            source,
+                            {
+                                title: 'Interactive publication preview',
+                                height: 500
+                            }
+                        );
+
+                    } catch (error) {
+
+                        this.coachStopInteractivePreview();
+
+                        this.coachInteractiveError =
+                            error.message;
+
+                    }
+
+                });
+
+            } catch (error) {
+
+                this.coachInteractiveError =
+                    error.message;
+
+            }
+
+        },
+
+        coachStopInteractivePreview() {
+
+            const host =
+                this.$refs.coachInteractiveHost;
+
+            if (
+                host &&
+                typeof CoachInteractive !== 'undefined'
+            ) {
+
+                CoachInteractive.destroy(host);
+
+            }
+
+            this.coachInteractivePreview = false;
+
+        },
+
+        coachResetInteractiveEditor() {
+
+            this.coachStopInteractivePreview();
+
+            this.coachContentType = 'rich_text';
+
+            this.coachInteractiveSource = '';
+
+            this.coachInteractiveError = '';
+
+        },
+
         // EDITOR MANAGEMENT
 
         coachMountEditor() {
 
             if (
                 !this.coachForm ||
+                this.coachIsInteractive ||
                 !this.$refs.coachEditorHost ||
                 this.activeView !== 'coach'
             ) return;
@@ -1156,6 +1368,8 @@ const CoachMixin = {
         },
 
         coachDestroyEditor() {
+
+            this.coachStopInteractivePreview();
 
             if (this._coachEditor) {
 
@@ -1313,9 +1527,12 @@ const CoachMixin = {
 
         // EDIT ARTICLE
 
+        // EDIT ARTICLE
+
         coachEdit(row) {
 
             if (
+                !row ||
                 !this.coachSessionAlive() ||
                 this.coachBusy ||
                 this.coachLoading ||
@@ -1323,8 +1540,39 @@ const CoachMixin = {
                 this.coachPending
             ) return;
 
+            const contentType =
+                row.content_type || 'rich_text';
+
+            if (
+                !['rich_text', 'interactive_html']
+                    .includes(contentType)
+            ) {
+
+                this.coachError =
+                    'Unsupported article content type.';
+
+                return;
+
+            }
+
+            if (
+                contentType === 'interactive_html' &&
+                !COACH_INTERACTIVE_WRITE_ENABLED
+            ) {
+
+                this.coachError =
+                    'Interactive editing is currently disabled.';
+
+                return;
+
+            }
+
+            this.coachResetInteractiveEditor();
+
             this.coachError = '';
             this.coachNotice = '';
+
+            this.coachContentType = contentType;
 
             this.coachFormId = row.idx;
             this.coachExpected = row.updated_at;
@@ -1332,19 +1580,39 @@ const CoachMixin = {
             this.coachForm = {
 
                 title: row.title,
+
                 topic: row.topic,
 
-                content_html: coachSanitizeHtml(
-                    row.content_html
-                )
+                content_html:
+                    contentType === 'rich_text'
+
+                        ? coachSanitizeHtml(
+                            row.content_html
+                        )
+
+                        : ''
 
             };
+
+            if (this.coachIsInteractive) {
+
+                this.coachInteractiveSource =
+                    row.content_html;
+
+                this.coachWords = 0;
+                this.coachImageCount = 0;
+
+            }
 
             this.coachDirty = false;
 
             this.$nextTick(() => {
 
-                this.coachMountEditor();
+                if (!this.coachIsInteractive) {
+
+                    this.coachMountEditor();
+
+                }
 
                 if (this.$refs.coachFormPanel) {
 
@@ -1383,6 +1651,8 @@ const CoachMixin = {
 
             this.coachDestroyEditor();
 
+            this.coachResetInteractiveEditor();
+
             this.coachForm = null;
             this.coachFormId = '';
             this.coachExpected = '';
@@ -1398,11 +1668,6 @@ const CoachMixin = {
 
         async coachSave() {
 
-            if (
-                !this.coachCanSave ||
-                !this._coachEditor
-            ) return;
-
             if (this.coachPending) {
 
                 await this.coachRetryPending();
@@ -1411,18 +1676,49 @@ const CoachMixin = {
 
             }
 
+            if (
+                !this.coachCanSave ||
+                !this.coachSessionAlive()
+            ) return;
+
             try {
 
-                const html = coachSanitizeHtml(
-                    this._coachEditor.getSemanticHTML()
-                );
+                let html;
 
-                const parsed = document.createElement('template');
-                parsed.innerHTML = html;
-                if (parsed.content.querySelectorAll('img').length !== this.coachImageCount) {
-                    this.coachError = 'Remove unsupported images before saving.';
-                    return;
+                if (this.coachIsInteractive) {
+
+                    html = CoachInteractive.validate(
+                        this.coachInteractiveSource
+                    );
+
+                } else {
+
+                    if (!this._coachEditor) return;
+
+                    html = coachSanitizeHtml(
+                        this._coachEditor.getSemanticHTML()
+                    );
+
+                    const parsed =
+                        document.createElement('template');
+
+                    parsed.innerHTML = html;
+
+                    if (
+                        parsed.content
+                            .querySelectorAll('img')
+                            .length !== this.coachImageCount
+                    ) {
+
+                        this.coachError =
+                            'Remove unsupported images before saving.';
+
+                        return;
+
+                    }
+
                 }
+
                 if (html.length > COACH_HTML_LIMIT) {
 
                     this.coachError =
@@ -1438,7 +1734,9 @@ const CoachMixin = {
 
                     topic: this.coachForm.topic,
 
-                    content_html: html
+                    content_html: html,
+
+                    content_type: this.coachContentType
 
                 };
 
@@ -1447,6 +1745,8 @@ const CoachMixin = {
                     ? 'updateCoachArticle'
 
                     : 'saveCoachArticle';
+
+                this.coachStopInteractivePreview();
 
                 this.coachPending = {
 
@@ -1607,6 +1907,39 @@ const CoachMixin = {
                 }
 
                 const item = data.item;
+
+                if (pending.payload.record) {
+
+                    const record = pending.payload.record;
+
+                    const savedType =
+                        item.content_type || 'rich_text';
+
+                    const expectedType =
+                        record.content_type || 'rich_text';
+
+                    if (
+                        savedType !== expectedType ||
+                        item.title !== record.title ||
+                        item.topic !== record.topic
+                    ) {
+
+                        throw Error('Unverified article content');
+
+                    }
+
+                    if (
+                        expectedType === 'interactive_html' &&
+                        item.content_html !== record.content_html
+                    ) {
+
+                        throw Error(
+                            'Unverified interactive HTML source'
+                        );
+
+                    }
+
+                }
 
                 const deleted =
                     pending.action === 'softDeleteCoachArticle';
@@ -1775,15 +2108,43 @@ const CoachMixin = {
 
                     case 'saveCoachArticle':
 
-                    case 'updateCoachArticle':
+                    case 'updateCoachArticle': {
 
-                        confirmed = !!item &&
-                            item.title === pending.payload.record.title &&
-                            item.topic === pending.payload.record.topic &&
-                            coachSanitizeHtml(item.content_html) ===
-                            pending.payload.record.content_html;
+                        const record =
+                            pending.payload.record;
+
+                        const expectedType =
+                            record.content_type || 'rich_text';
+
+                        const storedType = item
+
+                            ? item.content_type || 'rich_text'
+
+                            : '';
+
+                        confirmed =
+                            !!item &&
+                            storedType === expectedType &&
+                            item.title === record.title &&
+                            item.topic === record.topic;
+
+                        if (confirmed) {
+
+                            confirmed =
+                                expectedType === 'interactive_html'
+
+                                    ? item.content_html ===
+                                        record.content_html
+
+                                    : coachSanitizeHtml(
+                                        item.content_html
+                                    ) === record.content_html;
+
+                        }
 
                         break;
+
+                    }
 
                     case 'setCoachStarred':
 
@@ -1877,30 +2238,112 @@ const CoachMixin = {
 
         },
 
+        // =============================================
+        // INTERACTIVE READING MANAGEMENT
+        // =============================================
+
+        coachMountInteractiveReading() {
+
+            const article = this.coachReadingArticle;
+
+            const host =
+                this.$refs.coachInteractiveReadingHost;
+
+            if (
+                !article ||
+                article.content_type !== 'interactive_html' ||
+                !host ||
+                this.activeView !== 'coach' ||
+                !this.coachSessionAlive()
+            ) return;
+
+            this.coachInteractiveReadingError = '';
+
+            try {
+
+                const height = Math.max(
+                    360,
+                    window.innerHeight - 180
+                );
+
+                CoachInteractive.mount(
+                    host,
+                    article.content_html,
+                    {
+                        title: article.title,
+                        height
+                    }
+                );
+
+            } catch (error) {
+
+                this.coachInteractiveReadingError =
+                    error.message;
+
+            }
+
+        },
+
+        coachDestroyInteractiveReading() {
+
+            const host =
+                this.$refs.coachInteractiveReadingHost;
+
+            if (
+                host &&
+                typeof CoachInteractive !== 'undefined'
+            ) {
+
+                CoachInteractive.destroy(host);
+
+            }
+
+            this.coachInteractiveReadingError = '';
+
+        },
+
         // ===================================================
         // READING & FOCUS MODE
         // ===================================================
 
         coachOpenReading(row) {
 
-        if (
-            !row ||
-            !this.coachSessionAlive() ||
-            this.coachBusy ||
-            this.coachFocusMode
-        ) return;
+            if (
+                !row ||
+                !this.coachSessionAlive() ||
+                this.coachBusy ||
+                this.coachFocusMode
+            ) return;
 
-        this.coachReadingId = row.idx;
+            this.coachDestroyInteractiveReading();
 
-        coachDebug('Reading mode opened');
+            this.coachReadingId = row.idx;
+
+            if (row.content_type === 'interactive_html') {
+
+                this.$nextTick(() => {
+
+                    if (
+                        this.coachReadingId !== row.idx
+                    ) return;
+
+                    this.coachMountInteractiveReading();
+
+                });
+
+            }
+
+            coachDebug('Reading mode opened');
 
         },
 
         coachCloseReading() {
 
-        this.coachReadingId = null;
+            this.coachDestroyInteractiveReading();
 
-        coachDebug('Reading mode closed');
+            this.coachReadingId = null;
+
+            coachDebug('Reading mode closed');
 
         },
 
