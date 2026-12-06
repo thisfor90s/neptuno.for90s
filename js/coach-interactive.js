@@ -1,6 +1,6 @@
 /* =====================================================
  * NEPTUNO FZ
- * COACH INTERACTIVE ENGINE V1.1
+ * COACH INTERACTIVE ENGINE V1.2
  * ===================================================== */
 
 const CoachInteractive = (() => {
@@ -14,6 +14,13 @@ const CoachInteractive = (() => {
     const HTML_LIMIT = 46000;
 
     const instances = new WeakMap();
+
+    const resizeHandlers = new WeakMap();
+
+    const AUTO_HEIGHT_MIN = 120;
+    const AUTO_HEIGHT_MAX = 50000;
+
+    const RESIZE_MESSAGE = 'coach:resize:v1';
 
     const CSP = [
 
@@ -96,12 +103,133 @@ const CoachInteractive = (() => {
 
     }
 
+    // =================================================
+    // ADAPTIVE HEIGHT BRIDGE
+    // =================================================
+
+    function buildResizeBridge() {
+
+        return `
+            <script>
+
+                (() => {
+
+                    'use strict';
+
+                    let scheduled = false;
+                    let previousHeight = 0;
+
+                    function measure() {
+
+                        scheduled = false;
+
+                        const body = document.body;
+
+                        if (!body) return;
+
+                        const height = Math.ceil(
+                            Math.max(
+                                body.scrollHeight,
+                                body.offsetHeight,
+                                body.getBoundingClientRect().height
+                            )
+                        );
+
+                        if (
+                            !Number.isFinite(height) ||
+                            height <= 0 ||
+                            Math.abs(height - previousHeight) < 2
+                        ) return;
+
+                        previousHeight = height;
+
+                        window.parent.postMessage(
+                            {
+                                type: 'coach:resize:v1',
+                                height: height
+                            },
+                            '*'
+                        );
+
+                    }
+
+                    function schedule() {
+
+                        if (scheduled) return;
+
+                        scheduled = true;
+
+                        requestAnimationFrame(measure);
+
+                    }
+
+                    function initialize() {
+
+                        if (!document.body) return;
+
+                        const observer = new ResizeObserver(
+                            schedule
+                        );
+
+                        observer.observe(document.body);
+
+                        const mutations = new MutationObserver(
+                            schedule
+                        );
+
+                        mutations.observe(document.body, {
+                            childList: true,
+                            subtree: true,
+                            attributes: true,
+                            characterData: true
+                        });
+
+                        window.addEventListener(
+                            'resize',
+                            schedule
+                        );
+
+                        window.addEventListener(
+                            'load',
+                            schedule
+                        );
+
+                        document.addEventListener(
+                            'load',
+                            schedule,
+                            true
+                        );
+
+                        schedule();
+
+                    }
+
+                    if (document.readyState === 'loading') {
+
+                        document.addEventListener(
+                            'DOMContentLoaded',
+                            initialize,
+                            { once: true }
+                        );
+
+                    } else {
+
+                        initialize();
+
+                    }
+
+                })();
+
+            </script>
+        `;
+
+    }
 
     // =================================================
     // 03. DOCUMENT CONSTRUCTION
     // =================================================
 
-    function buildDocument(source) {
+    function buildDocument(source, autoHeight = false) {
 
         const html = validate(source);
 
@@ -117,10 +245,93 @@ const CoachInteractive = (() => {
 
         ].join('\n');
 
-        return securityHeader + '\n' + html;
+        return securityHeader +
+            '\n' +
+            (autoHeight ? buildResizeBridge() + '\n' : '') +
+            html;
 
     }
 
+    function registerAutoHeight(host, frame) {
+
+        let animationFrame = null;
+        let pendingHeight = null;
+
+        const handler = event => {
+
+            // Accept messages only from the active iframe.
+
+            if (
+                instances.get(host) !== frame ||
+                !frame.isConnected ||
+                event.source !== frame.contentWindow ||
+                event.origin !== 'null'
+            ) return;
+
+            const data = event.data;
+
+            if (
+                !data ||
+                typeof data !== 'object' ||
+                data.type !== RESIZE_MESSAGE ||
+                typeof data.height !== 'number' ||
+                !Number.isFinite(data.height)
+            ) return;
+
+            pendingHeight = Math.min(
+                AUTO_HEIGHT_MAX,
+                Math.max(
+                    AUTO_HEIGHT_MIN,
+                    Math.ceil(data.height)
+                )
+            );
+
+            if (animationFrame !== null) return;
+
+            animationFrame = requestAnimationFrame(() => {
+
+                animationFrame = null;
+
+                if (
+                    instances.get(host) !== frame ||
+                    !frame.isConnected
+                ) return;
+
+                const currentHeight =
+                    frame.getBoundingClientRect().height;
+
+                if (
+                    Math.abs(currentHeight - pendingHeight) < 2
+                ) return;
+
+                frame.style.height =
+                    pendingHeight + 'px';
+
+            });
+
+        };
+
+        window.addEventListener(
+            'message',
+            handler
+        );
+
+        resizeHandlers.set(frame, () => {
+
+            window.removeEventListener(
+                'message',
+                handler
+            );
+
+            if (animationFrame !== null) {
+
+                cancelAnimationFrame(animationFrame);
+
+            }
+
+        });
+
+    }
 
     // =================================================
     // 04. IFRAME LIFECYCLE
@@ -130,7 +341,13 @@ const CoachInteractive = (() => {
 
         validateHost(host);
 
-        const documentSource = buildDocument(source);
+        const autoHeight =
+            options.autoHeight === true;
+
+        const documentSource = buildDocument(
+            source,
+            autoHeight
+        );
 
         destroy(host);
 
@@ -193,7 +410,11 @@ const CoachInteractive = (() => {
 
         frame.style.display = 'block';
         frame.style.width = '100%';
-        frame.style.height = height + 'px';
+        frame.style.height = autoHeight
+
+            ? AUTO_HEIGHT_MIN + 'px'
+
+            : height + 'px';
         frame.style.border = '0';
         frame.style.background = 'transparent';
 
@@ -240,6 +461,12 @@ const CoachInteractive = (() => {
 
         instances.set(host, frame);
 
+        if (autoHeight) {
+
+            registerAutoHeight(host, frame);
+
+        }
+
         host.appendChild(frame);
 
         return frame;
@@ -254,6 +481,18 @@ const CoachInteractive = (() => {
         const frame = instances.get(host);
 
         if (!frame) return false;
+
+        // Remove adaptive height listeners.
+
+        const cleanup = resizeHandlers.get(frame);
+
+        if (cleanup) {
+
+            cleanup();
+
+            resizeHandlers.delete(frame);
+
+        }
 
         frame.remove();
 
@@ -283,7 +522,7 @@ const CoachInteractive = (() => {
 
     return Object.freeze({
 
-        VERSION: '1.1.0',
+        VERSION: '1.2.0',
 
         HTML_LIMIT,
 

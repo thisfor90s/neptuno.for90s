@@ -259,3 +259,88 @@ form {
     }
 
 }
+
+/* =====================================================
+   COACH - INTERACTIVE PUBLICATION LAYOUT V1.2
+   ===================================================== */
+
+body.coach-interactive-mode {
+    background: #ffffff;
+}
+
+body.coach-interactive-mode > main {
+    width: 100%;
+    max-width: none;
+    min-width: 0;
+    padding: 8px;
+    margin: 0;
+}
+
+body.coach-interactive-mode #publication {
+    width: 100%;
+    min-width: 0;
+}
+
+body.coach-interactive-mode #content {
+    width: 100%;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    white-space: normal;
+}
+
+/* Preserve spacing for publication metadata. */
+
+body.coach-interactive-mode #brand,
+body.coach-interactive-mode #publication > #title,
+body.coach-interactive-mode #metadata,
+body.coach-interactive-mode #comments {
+    padding-left: 16px;
+    padding-right: 16px;
+}
+
+body.coach-interactive-mode #brand {
+    padding-top: 12px;
+}
+
+body.coach-interactive-mode #metadata {
+    margin-top: 12px;
+    margin-bottom: 16px;
+}
+
+body.coach-interactive-mode #metadata:empty {
+    display: none;
+}
+
+/* TABLET */
+
+@media (max-width: 1023px) {
+
+    body.coach-interactive-mode > main {
+        padding: 6px;
+    }
+
+}
+
+/* MOBILE */
+
+@media (max-width: 600px) {
+
+    body.coach-interactive-mode > main {
+        padding: 0;
+    }
+
+    body.coach-interactive-mode #brand,
+    body.coach-interactive-mode #publication > #title,
+    body.coach-interactive-mode #metadata,
+    body.coach-interactive-mode #comments {
+        padding-left: 12px;
+        padding-right: 12px;
+    }
+
+    body.coach-interactive-mode #metadata {
+        margin-top: 10px;
+        margin-bottom: 12px;
+    }
+
+}

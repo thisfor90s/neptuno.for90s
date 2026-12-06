@@ -105,7 +105,8 @@
             a.content_html,
             {
                 title: a.title,
-                height
+                height,
+                autoHeight: true
             }
         );
 
@@ -128,6 +129,15 @@
         }
 
         settings = a.settings;
+
+        // =================================================
+        // PUBLICATION LAYOUT MODE
+        // =================================================
+
+        document.body.classList.toggle(
+            'coach-interactive-mode',
+            contentType === 'interactive_html'
+        );
 
         const title = $('title');
 
