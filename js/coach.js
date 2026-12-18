@@ -1163,7 +1163,8 @@ const CoachMixin = {
                             source,
                             {
                                 title: 'Interactive publication preview',
-                                height: 500
+                                height: 500,
+                                storageMode: 'memory'
                             }
                         );
 
@@ -2271,7 +2272,8 @@ const CoachMixin = {
                     article.content_html,
                     {
                         title: article.title,
-                        height
+                        height,
+                        storageMode: 'memory'
                     }
                 );
 

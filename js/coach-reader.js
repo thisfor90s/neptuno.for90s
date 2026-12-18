@@ -7,6 +7,42 @@
 
     // COACH - ADMIN PREVIEW MODE
     const adminPreview = params.has('admin');
+    // INTERACTIVE PUBLICATION STORAGE
+
+    let publicStorageKey = null;
+
+    async function buildPublicStorageKey() {
+
+        if (!note || !window.crypto?.subtle) {
+
+            return null;
+
+        }
+
+        try {
+
+            const bytes = new TextEncoder().encode(
+                'coach:public:storage:v1:' + note
+            );
+
+            const digest = await crypto.subtle.digest(
+                'SHA-256',
+                bytes
+            );
+
+            return Array.from(
+                new Uint8Array(digest),
+                byte => byte.toString(16).padStart(2, '0')
+            ).join('');
+
+        } catch (_) {
+
+            return null;
+
+        }
+
+    }
+
     const allowed = new Set(['getCoachSharedArticle', 'registerCoachVisit', 'updateCoachReadingTime', 'getCoachPublicComments', 'submitCoachComment']);
     const uuid = () => crypto.randomUUID();
     function identity(storage, key) {
@@ -106,7 +142,17 @@
             {
                 title: a.title,
                 height,
-                autoHeight: true
+                autoHeight: true,
+
+                storageMode:
+                    adminPreview || !publicStorageKey
+                        ? 'memory'
+                        : 'persistent',
+
+                storageKey:
+                    adminPreview
+                        ? null
+                        : publicStorageKey
             }
         );
 
@@ -309,7 +355,20 @@
         if (params.getAll('note').length !== 1 || params.getAll('name').length !== 1 || ! /^[A-Za-z0-9]{16}$/.test(note || '') || ! /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(name || '') || name.length > 120) throw Error('Invalid link');
         const d = await call('getCoachSharedArticle');
 
+        // Initialize public interactive persistence.
+
+        if (
+            !adminPreview &&
+            d.article.content_type === 'interactive_html'
+        ) {
+
+            publicStorageKey =
+                await buildPublicStorageKey();
+
+        }
+
         render(d.article);
+
 
         // =================================================
         // COACH - ADMIN PREVIEW WITHOUT ANALYTICS

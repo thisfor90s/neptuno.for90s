@@ -1,6 +1,6 @@
 /* =====================================================
  * NEPTUNO FZ
- * COACH INTERACTIVE ENGINE V1.3
+ * COACH INTERACTIVE ENGINE V1.4
  * ===================================================== */
 
 const CoachInteractive = (() => {
@@ -21,6 +21,25 @@ const CoachInteractive = (() => {
     const AUTO_HEIGHT_MAX = 50000;
 
     const RESIZE_MESSAGE = 'coach:resize:v1';
+
+    // LOCAL PERSISTENCE CONFIGURATION
+
+    const STORAGE_READY = 'coach:storage:ready:v1';
+    const STORAGE_CONNECT = 'coach:storage:connect:v1';
+
+    const storageHandlers = new WeakMap();
+
+    const STORAGE_PREFIX = 'neptuno:coach:storage:v1:';
+
+    const STORAGE_MAX_KEY = 100;
+    const STORAGE_MAX_VALUE = 4096;
+    const STORAGE_MAX_BYTES = 32768;
+    const STORAGE_MAX_KEYS = 100;
+
+    const STORAGE_RATE = 20;
+    const STORAGE_BURST = 120;
+
+    const storageEncoder = new TextEncoder();
 
     // EXTERNAL LINKS CONFIGURATION
 
@@ -138,6 +157,677 @@ const CoachInteractive = (() => {
 
         return declarations[0]
             .getAttribute('content') === 'true';
+
+    }
+
+    // =================================================
+    // LOCAL PERSISTENCE ENGINE
+    // =================================================
+
+    function localStorageEnabled(source) {
+
+        const template = document.createElement('template');
+
+        template.innerHTML = validate(source);
+
+        const declarations = template.content.querySelectorAll(
+            'meta[name="coach-local-storage"]'
+        );
+
+        return declarations.length === 1 &&
+            declarations[0].getAttribute('content') === 'true';
+
+    }
+
+    function resolveStorageConfig(source, options) {
+
+        if (!localStorageEnabled(source)) return null;
+
+        if (options.storageMode === 'memory') {
+
+            return { mode: 'memory' };
+
+        }
+
+        if (
+            options.storageMode === 'persistent' &&
+            typeof options.storageKey === 'string' &&
+            /^[a-f0-9]{64}$/.test(options.storageKey)
+        ) {
+
+            return {
+
+                mode: 'persistent',
+
+                bucket:
+                    STORAGE_PREFIX +
+                    'public:' +
+                    options.storageKey
+
+            };
+
+        }
+
+        return null;
+
+    }
+
+    function validStorageKey(key) {
+
+        return typeof key === 'string' &&
+            key.length <= STORAGE_MAX_KEY &&
+            /^[A-Za-z0-9_.-]+$/.test(key);
+
+    }
+
+    function validStorageValue(value) {
+
+        return typeof value === 'string' &&
+            storageEncoder.encode(value).length <= STORAGE_MAX_VALUE;
+
+    }
+
+    function serializeStorage(entries) {
+
+        if (entries.size > STORAGE_MAX_KEYS) {
+
+            throw Error('STORAGE_KEY_LIMIT');
+
+        }
+
+        const serialized = JSON.stringify(
+            Array.from(entries.entries())
+        );
+
+        if (
+            storageEncoder.encode(serialized).length >
+            STORAGE_MAX_BYTES
+        ) {
+
+            throw Error('STORAGE_SIZE_LIMIT');
+
+        }
+
+        return serialized;
+
+    }
+
+    function createStorageAdapter(config) {
+
+        let memory = new Map();
+
+        function read() {
+
+            if (config.mode === 'memory') {
+
+                return new Map(memory);
+
+            }
+
+            const raw = window.localStorage.getItem(
+                config.bucket
+            );
+
+            if (raw === null) return new Map();
+
+            if (
+                raw.length > STORAGE_MAX_BYTES ||
+                storageEncoder.encode(raw).length >
+                    STORAGE_MAX_BYTES
+            ) {
+
+                throw Error('STORAGE_INVALID_DATA');
+
+            }
+
+            const parsed = JSON.parse(raw);
+
+            if (
+                !Array.isArray(parsed) ||
+                parsed.length > STORAGE_MAX_KEYS
+            ) {
+
+                throw Error('STORAGE_INVALID_DATA');
+
+            }
+
+            const entries = new Map();
+
+            for (const entry of parsed) {
+
+                if (
+                    !Array.isArray(entry) ||
+                    entry.length !== 2 ||
+                    !validStorageKey(entry[0]) ||
+                    !validStorageValue(entry[1]) ||
+                    entries.has(entry[0])
+                ) {
+
+                    throw Error('STORAGE_INVALID_DATA');
+
+                }
+
+                entries.set(entry[0], entry[1]);
+
+            }
+
+            return entries;
+
+        }
+
+        function write(entries) {
+
+            const serialized = serializeStorage(entries);
+
+            if (config.mode === 'memory') {
+
+                memory = new Map(entries);
+
+            } else {
+
+                window.localStorage.setItem(
+                    config.bucket,
+                    serialized
+                );
+
+            }
+
+            return true;
+
+        }
+
+        function execute(operation, key, value) {
+
+            if (operation === 'available') {
+
+                try {
+
+                    read();
+
+                    return true;
+
+                } catch (_) {
+
+                    return false;
+
+                }
+
+            }
+
+            if (operation === 'clear') {
+
+                if (config.mode === 'memory') {
+
+                    memory.clear();
+
+                } else {
+
+                    window.localStorage.removeItem(
+                        config.bucket
+                    );
+
+                }
+
+                return true;
+
+            }
+
+            if (
+                !['get', 'set', 'remove'].includes(operation)
+            ) {
+
+                throw Error('STORAGE_INVALID_OPERATION');
+
+            }
+
+            if (!validStorageKey(key)) {
+
+                throw Error('STORAGE_INVALID_KEY');
+
+            }
+
+            const entries = read();
+
+            switch (operation) {
+
+                case 'get':
+
+                    return entries.has(key)
+                        ? entries.get(key)
+                        : null;
+
+                case 'set':
+
+                    if (!validStorageValue(value)) {
+
+                        throw Error('STORAGE_INVALID_VALUE');
+
+                    }
+
+                    entries.set(key, value);
+
+                    return write(entries);
+
+                case 'remove':
+
+                    entries.delete(key);
+
+                    return write(entries);
+
+            }
+
+        }
+
+        return { execute };
+
+    }
+
+
+    // =================================================
+    // IFRAME STORAGE CLIENT
+    // =================================================
+
+    function storageClient(mode) {
+
+        'use strict';
+
+        let port = null;
+        let sequence = 0;
+
+        const pending = new Map();
+
+        let resolveConnection;
+
+        const connection = new Promise(resolve => {
+
+            resolveConnection = resolve;
+
+        });
+
+        const connectionTimeout = setTimeout(() => {
+
+            window.removeEventListener(
+                'message',
+                connect
+            );
+
+            resolveConnection(null);
+
+        }, 3000);
+
+        function connect(event) {
+
+            if (
+                event.source !== window.parent ||
+                !event.data ||
+                event.data.type !== 'coach:storage:connect:v1' ||
+                event.ports.length !== 1 ||
+                port
+            ) return;
+
+            port = event.ports[0];
+
+            clearTimeout(connectionTimeout);
+
+            window.removeEventListener(
+                'message',
+                connect
+            );
+
+            port.onmessage = event => {
+
+                const response = event.data;
+
+                if (!response) return;
+
+                const request = pending.get(response.id);
+
+                if (!request) return;
+
+                pending.delete(response.id);
+
+                clearTimeout(request.timeout);
+
+                if (response.ok === true) {
+
+                    request.resolve(response.value);
+
+                } else {
+
+                    request.reject(
+                        Error(
+                            response.error ||
+                            'STORAGE_REQUEST_FAILED'
+                        )
+                    );
+
+                }
+
+            };
+
+            resolveConnection(port);
+
+        }
+
+        async function request(operation, key, value) {
+
+            const channel = await connection;
+
+            if (!channel) {
+
+                throw Error('STORAGE_UNAVAILABLE');
+
+            }
+
+            if (pending.size >= 120) {
+
+                throw Error('STORAGE_PENDING_LIMIT');
+
+            }
+
+            return new Promise((resolve, reject) => {
+
+                const id = ++sequence;
+
+                const timeout = setTimeout(() => {
+
+                    pending.delete(id);
+
+                    reject(Error('STORAGE_TIMEOUT'));
+
+                }, 3000);
+
+                pending.set(id, {
+
+                    resolve,
+
+                    reject,
+
+                    timeout
+
+                });
+
+                try {
+
+                    channel.postMessage({
+
+                        id,
+
+                        operation,
+
+                        key,
+
+                        value
+
+                    });
+
+                } catch (error) {
+
+                    clearTimeout(timeout);
+
+                    pending.delete(id);
+
+                    reject(error);
+
+                }
+
+            });
+
+        }
+
+        Object.defineProperty(window, 'CoachStorage', {
+
+            configurable: false,
+
+            writable: false,
+
+            value: Object.freeze({
+
+                mode,
+
+                async isAvailable() {
+
+                    try {
+
+                        return await request('available');
+
+                    } catch (_) {
+
+                        return false;
+
+                    }
+
+                },
+
+                getItem(key) {
+
+                    return request('get', key);
+
+                },
+
+                setItem(key, value) {
+
+                    return request('set', key, value);
+
+                },
+
+                removeItem(key) {
+
+                    return request('remove', key);
+
+                },
+
+                clear() {
+
+                    return request('clear');
+
+                }
+
+            })
+
+        });
+
+        window.addEventListener('message', connect);
+
+        window.parent.postMessage({
+
+            type: 'coach:storage:ready:v1'
+
+        }, '*');
+
+    }
+
+    function buildStorageBridge(config) {
+
+        return '<script>(' +
+            storageClient.toString() +
+            ')(' +
+            JSON.stringify(config.mode) +
+            ');</script>';
+
+    }
+
+    // =================================================
+    // HOST STORAGE CHANNEL
+    // =================================================
+
+    function registerStorage(host, frame, config) {
+
+        const adapter = createStorageAdapter(config);
+
+        let port = null;
+        let connected = false;
+
+        let allowance = STORAGE_BURST;
+        let lastRequest = performance.now();
+
+        function isActive() {
+
+            return instances.get(host) === frame &&
+                frame.isConnected;
+
+        }
+
+        function consumeAllowance() {
+
+            const now = performance.now();
+
+            allowance = Math.min(
+
+                STORAGE_BURST,
+
+                allowance +
+                    (now - lastRequest) *
+                    STORAGE_RATE / 1000
+
+            );
+
+            lastRequest = now;
+
+            if (allowance < 1) return false;
+
+            allowance -= 1;
+
+            return true;
+
+        }
+
+        function handshake(event) {
+
+            if (
+                connected ||
+                !isActive() ||
+                event.source !== frame.contentWindow ||
+                event.origin !== 'null' ||
+                !event.data ||
+                event.data.type !== STORAGE_READY
+            ) return;
+
+            connected = true;
+
+            window.removeEventListener(
+
+                'message',
+
+                handshake
+
+            );
+
+            const channel = new MessageChannel();
+
+            port = channel.port1;
+
+            port.onmessage = event => {
+
+                if (!isActive()) return;
+
+                const request = event.data;
+
+                if (
+                    !request ||
+                    typeof request !== 'object' ||
+                    !Number.isSafeInteger(request.id) ||
+                    request.id <= 0
+                ) return;
+
+                let response;
+
+                try {
+
+                    if (!consumeAllowance()) {
+
+                        throw Error('STORAGE_RATE_LIMIT');
+
+                    }
+
+                    const value = adapter.execute(
+
+                        request.operation,
+
+                        request.key,
+
+                        request.value
+
+                    );
+
+                    response = {
+
+                        id: request.id,
+
+                        ok: true,
+
+                        value
+
+                    };
+
+                } catch (error) {
+
+                    const code =
+
+                        typeof error.message === 'string' &&
+                        /^STORAGE_[A-Z_]+$/.test(error.message)
+
+                            ? error.message
+
+                            : 'STORAGE_UNAVAILABLE';
+
+                    response = {
+
+                        id: request.id,
+
+                        ok: false,
+
+                        error: code
+
+                    };
+
+                }
+
+                port.postMessage(response);
+
+            };
+
+            frame.contentWindow.postMessage(
+
+                { type: STORAGE_CONNECT },
+
+                '*',
+
+                [channel.port2]
+
+            );
+
+        }
+
+        window.addEventListener(
+
+            'message',
+
+            handshake
+
+        );
+
+        storageHandlers.set(frame, () => {
+
+            window.removeEventListener(
+
+                'message',
+
+                handshake
+
+            );
+
+            if (port) {
+
+                port.onmessage = null;
+
+                port.close();
+
+                port = null;
+
+            }
+
+        });
 
     }
 
@@ -267,7 +957,11 @@ const CoachInteractive = (() => {
     // 03. DOCUMENT CONSTRUCTION
     // =================================================
 
-    function buildDocument(source, autoHeight = false) {
+    function buildDocument(
+        source,
+        autoHeight = false,
+        storageConfig = null
+    ) {
 
         const html = validate(source);
 
@@ -285,6 +979,7 @@ const CoachInteractive = (() => {
 
         return securityHeader +
             '\n' +
+            (storageConfig ? buildStorageBridge(storageConfig) + '\n' : '') +
             (autoHeight ? buildResizeBridge() + '\n' : '') +
             html;
 
@@ -382,9 +1077,15 @@ const CoachInteractive = (() => {
         const autoHeight =
             options.autoHeight === true;
 
+        const storageConfig = resolveStorageConfig(
+            source,
+            options
+        );
+
         const documentSource = buildDocument(
             source,
-            autoHeight
+            autoHeight,
+            storageConfig
         );
 
         destroy(host);
@@ -507,6 +1208,16 @@ const CoachInteractive = (() => {
 
         instances.set(host, frame);
 
+        if (storageConfig) {
+
+            registerStorage(
+                host,
+                frame,
+                storageConfig
+            );
+
+        }
+
         if (autoHeight) {
 
             registerAutoHeight(host, frame);
@@ -527,6 +1238,19 @@ const CoachInteractive = (() => {
         const frame = instances.get(host);
 
         if (!frame) return false;
+
+        // Remove local persistence channel.
+
+        const storageCleanup =
+            storageHandlers.get(frame);
+
+        if (storageCleanup) {
+
+            storageCleanup();
+
+            storageHandlers.delete(frame);
+
+        }
 
         // Remove adaptive height listeners.
 
@@ -568,7 +1292,7 @@ const CoachInteractive = (() => {
 
     return Object.freeze({
 
-        VERSION: '1.3.0',
+        VERSION: '1.4.0',
 
         HTML_LIMIT,
 
