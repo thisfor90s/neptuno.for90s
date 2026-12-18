@@ -1,6 +1,6 @@
 /* =====================================================
  * NEPTUNO FZ
- * COACH INTERACTIVE ENGINE V1.2
+ * COACH INTERACTIVE ENGINE V1.3
  * ===================================================== */
 
 const CoachInteractive = (() => {
@@ -21,6 +21,14 @@ const CoachInteractive = (() => {
     const AUTO_HEIGHT_MAX = 50000;
 
     const RESIZE_MESSAGE = 'coach:resize:v1';
+
+    // EXTERNAL LINKS CONFIGURATION
+
+    const SANDBOX_DEFAULT = 'allow-scripts';
+
+    const SANDBOX_EXTERNAL_LINKS =
+        'allow-scripts allow-popups allow-popups-to-escape-sandbox';
+
 
     const CSP = [
 
@@ -100,6 +108,36 @@ const CoachInteractive = (() => {
         }
 
         return host;
+
+    }
+
+    // =================================================
+    // EXTERNAL LINKS AUTHORIZATION
+    // =================================================
+
+    function externalLinksEnabled(source) {
+
+        const html = validate(source);
+
+        const template = document.createElement('template');
+
+        template.innerHTML = html;
+
+        const declarations = template.content.querySelectorAll(
+            'meta[name="coach-external-links"]'
+        );
+
+        // Disabled by default.
+        // Reject ambiguous or duplicated declarations.
+
+        if (declarations.length !== 1) {
+
+            return false;
+
+        }
+
+        return declarations[0]
+            .getAttribute('content') === 'true';
 
     }
 
@@ -357,10 +395,18 @@ const CoachInteractive = (() => {
 
         // SECURITY BOUNDARY
 
+        const allowExternalLinks =
+            externalLinksEnabled(source);
+
         frame.setAttribute(
             'sandbox',
-            'allow-scripts'
-        );
+
+            allowExternalLinks
+
+                ? SANDBOX_EXTERNAL_LINKS
+
+                : SANDBOX_DEFAULT
+        );  
 
         frame.setAttribute(
             'referrerpolicy',
@@ -522,7 +568,7 @@ const CoachInteractive = (() => {
 
     return Object.freeze({
 
-        VERSION: '1.2.0',
+        VERSION: '1.3.0',
 
         HTML_LIMIT,
 
